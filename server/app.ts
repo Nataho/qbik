@@ -1,0 +1,399 @@
+import { serveStatic } from "@hono/node-server/serve-static";
+import { Hono } from "hono";
+import type { Context } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { join } from "node:path";
+import {
+  GUEST_TTL_MS,
+  QbikDb,
+  toMeDto,
+  type AccountRow,
+  type LoginTokenRow,
+} from "./db";
+import {
+  hashPassword,
+  hashToken,
+  newLoginToken,
+  normalizeUsername,
+  validatePassword,
+  validateUsername,
+  verifyPassword,
+} from "./auth";
+import { RateLimiter } from "./rate-limit";
+import { ScrambleService } from "./scramble";
+import type { AuthResponseDto, BootstrapDto, Penalty, ScrambleDto } from "../shared/types";
+
+const COOKIE_NAME = "qbik_session";
+const SESSION_COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
+const PENALTIES = new Set<Penalty>(["none", "plus2", "dnf"]);
+
+type AppBindings = {
+  Variables: {
+    account: AccountRow | null;
+    token: LoginTokenRow | null;
+  };
+};
+
+type AppEnv = {
+  Variables: AppBindings["Variables"];
+};
+
+export interface ScrambleSource {
+  take(): Promise<ScrambleDto>;
+}
+
+export interface CreateAppOptions {
+  db: QbikDb;
+  scrambles?: ScrambleSource;
+  serveClient?: boolean;
+  clientDir?: string;
+  now?: () => number;
+}
+
+class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function requireAccount(c: Context<AppEnv>): AccountRow {
+  const account = c.get("account");
+  if (!account) throw new ApiError(401, "Sign in required.");
+  return account;
+}
+
+function isSecureRequest(c: Context<AppEnv>): boolean {
+  if (process.env.COOKIE_SECURE === "true") return true;
+  if (process.env.COOKIE_SECURE === "false") return false;
+  const forwarded = c.req.header("x-forwarded-proto")?.split(",")[0]?.trim();
+  if (forwarded) return forwarded === "https";
+  try {
+    return new URL(c.req.url).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function setAuthCookie(c: Context<AppEnv>, token: string): void {
+  setCookie(c, COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: "Lax",
+    secure: isSecureRequest(c),
+    path: "/",
+    maxAge: SESSION_COOKIE_MAX_AGE,
+  });
+}
+
+function clearAuthCookie(c: Context<AppEnv>): void {
+  deleteCookie(c, COOKIE_NAME, { path: "/" });
+}
+
+function clientIp(c: Context): string {
+  const forwarded = c.req.header("x-forwarded-for");
+  if (forwarded) return forwarded.split(",")[0]!.trim();
+  return c.req.header("x-real-ip")?.trim() || "local";
+}
+
+async function readJson(c: Context): Promise<Record<string, unknown> | null> {
+  try {
+    const value = await c.req.json();
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    return value as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function validateScramble(value: unknown): string {
+  if (typeof value !== "string") throw new ApiError(400, "Scramble is required.");
+  const scramble = value.trim();
+  if (scramble.length < 1 || scramble.length > 240) {
+    throw new ApiError(400, "That scramble is not valid.");
+  }
+  return scramble;
+}
+
+export function createApp(options: CreateAppOptions): Hono<AppEnv> {
+  const { db, serveClient = false, clientDir } = options;
+  const scrambles = options.scrambles ?? new ScrambleService();
+  const clock = options.now ?? (() => Date.now());
+  const rateLimiter = new RateLimiter();
+  const app = new Hono<AppEnv>();
+
+  app.use("*", async (c, next) => {
+    await next();
+    c.header("X-Content-Type-Options", "nosniff");
+    c.header("Referrer-Policy", "strict-origin-when-cross-origin");
+    c.header("X-Frame-Options", "DENY");
+    c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    c.header(
+      "Content-Security-Policy",
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    );
+  });
+
+  app.use("/api/*", async (c, next) => {
+    c.header("Cache-Control", "no-store");
+    await next();
+  });
+
+  app.use("/api/*", async (c, next) => {
+    const rawToken = getCookie(c, COOKIE_NAME);
+    if (!rawToken) {
+      c.set("account", null);
+      c.set("token", null);
+      await next();
+      return;
+    }
+
+    const now = clock();
+    const tokenHash = hashToken(rawToken);
+    const found = db.findTokenByHash(tokenHash);
+
+    if (!found || found.expires_at <= now) {
+      if (found) db.deleteToken(found.id);
+      clearAuthCookie(c);
+      c.set("account", null);
+      c.set("token", null);
+      await next();
+      return;
+    }
+
+    if (
+      found.account.kind === "guest" &&
+      found.account.last_seen_at <= now - GUEST_TTL_MS
+    ) {
+      db.deleteAccount(found.account.id);
+      clearAuthCookie(c);
+      c.set("account", null);
+      c.set("token", null);
+      await next();
+      return;
+    }
+
+    const account = db.touchAccount(found.account, now);
+    db.touchToken(found.id, now);
+    c.set("account", account);
+    c.set("token", found);
+    await next();
+  });
+
+  app.get("/api/health", (c) => c.json({ ok: true }));
+
+  app.post("/api/auth/guest", (c) => {
+    const current = c.get("account");
+    if (current) return c.json({ me: toMeDto(current) });
+
+    const now = clock();
+    const account = db.createAccount({ kind: "guest", now });
+    db.ensureActiveSession(account.id, now);
+    const token = newLoginToken();
+    db.createLoginToken(account.id, hashToken(token), now);
+    setAuthCookie(c, token);
+    return c.json({ me: toMeDto(account) });
+  });
+
+  app.get("/api/auth/me", (c) => {
+    const account = requireAccount(c);
+    return c.json({ me: toMeDto(account) });
+  });
+
+  app.post("/api/auth/register", async (c) => {
+    const body = await readJson(c);
+    const username = typeof body?.username === "string" ? body.username.trim() : "";
+    const password = typeof body?.password === "string" ? body.password : "";
+    const usernameError = validateUsername(username);
+    if (usernameError) throw new ApiError(400, usernameError);
+    const passwordError = validatePassword(password);
+    if (passwordError) throw new ApiError(400, passwordError);
+
+    const usernameNorm = normalizeUsername(username);
+    if (db.findUserByUsernameNorm(usernameNorm)) {
+      throw new ApiError(409, "That username is already taken.");
+    }
+
+    const passwordHash = await hashPassword(password);
+    const now = clock();
+    const current = c.get("account");
+
+    if (current?.kind === "user") {
+      throw new ApiError(409, "You are already signed in.");
+    }
+
+    let account: AccountRow;
+    if (current?.kind === "guest") {
+      db.promoteGuest(current.id, username, usernameNorm, passwordHash);
+      account = db.getAccount(current.id)!;
+    } else {
+      account = db.createAccount({
+        kind: "user",
+        username,
+        usernameNorm,
+        passwordHash,
+        now,
+      });
+      db.ensureActiveSession(account.id, now);
+      const token = newLoginToken();
+      db.createLoginToken(account.id, hashToken(token), now);
+      setAuthCookie(c, token);
+    }
+
+    db.ensureActiveSession(account.id, now);
+    const response: AuthResponseDto = { me: toMeDto(account), importedGuestSolves: false };
+    return c.json(response);
+  });
+
+  app.post("/api/auth/login", async (c) => {
+    const body = await readJson(c);
+    const username = typeof body?.username === "string" ? body.username.trim() : "";
+    const password = typeof body?.password === "string" ? body.password : "";
+    const importGuestSolves = body?.importGuestSolves === true;
+    if (!username || !password) throw new ApiError(400, "Enter your username and password.");
+
+    const usernameNorm = normalizeUsername(username);
+    const rateKey = `login:${clientIp(c)}:${usernameNorm}`;
+    if (!rateLimiter.hit(rateKey, 10, 15 * 60 * 1000, clock())) {
+      throw new ApiError(429, "Too many attempts. Try again in a few minutes.");
+    }
+
+    const user = db.findUserByUsernameNorm(usernameNorm);
+    if (!user || user.kind !== "user" || !user.password_hash) {
+      throw new ApiError(401, "Incorrect username or password.");
+    }
+    if (!(await verifyPassword(password, user.password_hash))) {
+      throw new ApiError(401, "Incorrect username or password.");
+    }
+
+    const now = clock();
+    const current = c.get("account");
+    const previousToken = c.get("token");
+    let importedGuestSolves = false;
+
+    if (current?.kind === "guest") {
+      if (importGuestSolves) {
+        const guestSolveCount = db
+          .listSessionSummaries(current.id)
+          .reduce((sum, session) => sum + session.solveCount, 0);
+        if (guestSolveCount > 0) {
+          db.importGuestSessions(current.id, user.id, now);
+          importedGuestSolves = true;
+        } else {
+          db.deleteAccount(current.id);
+        }
+      } else {
+        db.deleteAccount(current.id);
+      }
+    } else if (previousToken) {
+      db.deleteToken(previousToken.id);
+    }
+
+    db.ensureActiveSession(user.id, now);
+    const token = newLoginToken();
+    db.createLoginToken(user.id, hashToken(token), now);
+    setAuthCookie(c, token);
+
+    const response: AuthResponseDto = { me: toMeDto(user), importedGuestSolves };
+    return c.json(response);
+  });
+
+  app.post("/api/auth/logout", (c) => {
+    const token = c.get("token");
+    if (token) db.deleteToken(token.id);
+    clearAuthCookie(c);
+    return c.json({ ok: true });
+  });
+
+  app.get("/api/bootstrap", (c) => {
+    const account = requireAccount(c);
+    const now = clock();
+    const session = db.ensureActiveSession(account.id, now);
+    const response: BootstrapDto = {
+      me: toMeDto(account),
+      currentSession: db.currentSessionDto(session),
+      solves: db.listSolves(session.id),
+    };
+    return c.json(response);
+  });
+
+  app.get("/api/sessions", (c) => {
+    const account = requireAccount(c);
+    db.ensureActiveSession(account.id, clock());
+    return c.json({ sessions: db.listSessionSummaries(account.id) });
+  });
+
+  app.get("/api/sessions/:id/solves", (c) => {
+    const account = requireAccount(c);
+    const session = db.getSessionForAccount(c.req.param("id"), account.id);
+    if (!session) throw new ApiError(404, "Session not found.");
+    return c.json({ solves: db.listSolves(session.id) });
+  });
+
+  app.post("/api/sessions/reset", (c) => {
+    const account = requireAccount(c);
+    const session = db.resetActiveSession(account.id, clock());
+    return c.json({
+      currentSession: db.currentSessionDto(session),
+      solves: db.listSolves(session.id),
+    });
+  });
+
+  app.get("/api/scramble", async (c) => {
+    requireAccount(c);
+    return c.json(await scrambles.take());
+  });
+
+  app.post("/api/solves", async (c) => {
+    const account = requireAccount(c);
+    const body = await readJson(c);
+    const scramble = validateScramble(body?.scramble);
+    const rawMs = body?.rawMs;
+    if (typeof rawMs !== "number" || !Number.isFinite(rawMs) || rawMs < 0 || rawMs > 60 * 60 * 1000) {
+      throw new ApiError(400, "That solve time is not valid.");
+    }
+
+    const session = db.ensureActiveSession(account.id, clock());
+    const solve = db.createSolve(session.id, scramble, Math.round(rawMs), clock());
+    return c.json({ solve });
+  });
+
+  app.patch("/api/solves/:id", async (c) => {
+    const account = requireAccount(c);
+    const body = await readJson(c);
+    const penalty = body?.penalty;
+    if (typeof penalty !== "string" || !PENALTIES.has(penalty as Penalty)) {
+      throw new ApiError(400, "Unknown penalty.");
+    }
+    const solve = db.updateSolvePenalty(c.req.param("id"), account.id, penalty as Penalty, clock());
+    if (!solve) throw new ApiError(404, "Solve not found.");
+    return c.json({ solve });
+  });
+
+  app.delete("/api/solves/:id", (c) => {
+    const account = requireAccount(c);
+    const deleted = db.deleteSolve(c.req.param("id"), account.id);
+    if (!deleted) throw new ApiError(404, "Solve not found.");
+    return c.json({ ok: true });
+  });
+
+  app.all("/api/*", (c) => c.json({ error: "Not found." }, 404));
+
+  if (serveClient && clientDir) {
+    app.use("*", serveStatic({ root: clientDir }));
+    app.get("*", serveStatic({ path: join(clientDir, "index.html") }));
+  } else {
+    app.get("*", (c) => c.text("Not found", 404));
+  }
+
+  app.onError((error, c) => {
+    if (error instanceof ApiError) {
+      return c.json({ error: error.message }, error.status as 400 | 401 | 404 | 409 | 429);
+    }
+    console.error(error);
+    return c.json({ error: "Something went wrong on the server." }, 500);
+  });
+
+  return app;
+}

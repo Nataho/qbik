@@ -1,0 +1,115 @@
+import type {
+  AuthResponseDto,
+  BootstrapDto,
+  MeDto,
+  Penalty,
+  ScrambleDto,
+  SessionResetResponseDto,
+  SessionSummaryDto,
+  SolveDto,
+} from "../shared/types";
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body !== undefined && !headers.has("content-type")) {
+    headers.set("content-type", "application/json");
+  }
+  const response = await fetch(path, {
+    credentials: "same-origin",
+    ...init,
+    headers,
+  });
+
+  let body: unknown = null;
+  const text = await response.text();
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = null;
+    }
+  }
+
+  if (!response.ok) {
+    const message =
+      body && typeof body === "object" && "error" in body && typeof body.error === "string"
+        ? body.error
+        : `Request failed (${response.status})`;
+    throw new ApiError(response.status, message);
+  }
+
+  return body as T;
+}
+
+export const api = {
+  ensureGuest(): Promise<{ me: MeDto }> {
+    return request("/api/auth/guest", { method: "POST" });
+  },
+
+  bootstrap(): Promise<BootstrapDto> {
+    return request("/api/bootstrap");
+  },
+
+  register(input: { username: string; password: string }): Promise<AuthResponseDto> {
+    return request("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  login(input: {
+    username: string;
+    password: string;
+    importGuestSolves: boolean;
+  }): Promise<AuthResponseDto> {
+    return request("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  logout(): Promise<{ ok: true }> {
+    return request("/api/auth/logout", { method: "POST" });
+  },
+
+  scramble(): Promise<ScrambleDto> {
+    return request("/api/scramble");
+  },
+
+  createSolve(input: { scramble: string; rawMs: number }): Promise<{ solve: SolveDto }> {
+    return request("/api/solves", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  updatePenalty(solveId: string, penalty: Penalty): Promise<{ solve: SolveDto }> {
+    return request(`/api/solves/${encodeURIComponent(solveId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ penalty }),
+    });
+  },
+
+  deleteSolve(solveId: string): Promise<{ ok: true }> {
+    return request(`/api/solves/${encodeURIComponent(solveId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  resetSession(): Promise<SessionResetResponseDto> {
+    return request("/api/sessions/reset", { method: "POST" });
+  },
+
+  sessions(): Promise<{ sessions: SessionSummaryDto[] }> {
+    return request("/api/sessions");
+  },
+};

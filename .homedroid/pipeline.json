@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {
+      "name": "Tests",
+      "run": "npm test"
+    }
+  ]
+}

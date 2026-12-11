@@ -1,0 +1,477 @@
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type {
+  CurrentSessionDto,
+  MeDto,
+  Penalty,
+  SessionSummaryDto,
+  SolveDto,
+} from "../shared/types";
+
+export const GUEST_TTL_MS = 4 * 60 * 60 * 1000;
+export const USER_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+export interface AccountRow {
+  id: string;
+  kind: "user" | "guest";
+  username: string | null;
+  username_norm: string | null;
+  password_hash: string | null;
+  created_at: number;
+  last_seen_at: number;
+  expires_at: number | null;
+}
+
+export interface LoginTokenRow {
+  id: string;
+  account_id: string;
+  token_hash: string;
+  created_at: number;
+  last_seen_at: number;
+  expires_at: number;
+}
+
+export interface SessionRow {
+  id: string;
+  account_id: string;
+  name: string;
+  started_at: number;
+  ended_at: number | null;
+}
+
+export interface SolveRow {
+  id: string;
+  session_id: string;
+  scramble: string;
+  raw_ms: number;
+  penalty: Penalty;
+  created_at: number;
+  updated_at: number;
+}
+
+interface SessionSummaryRow {
+  id: string;
+  name: string;
+  started_at: number;
+  ended_at: number | null;
+  solve_count: number;
+  dnf_count: number;
+  best_ms: number | null;
+  mean_ms: number | null;
+}
+
+interface CountRow {
+  count: number;
+}
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS accounts (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('user', 'guest')),
+  username TEXT,
+  username_norm TEXT,
+  password_hash TEXT,
+  created_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL,
+  expires_at INTEGER
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_username
+  ON accounts(username_norm)
+  WHERE kind = 'user';
+
+CREATE TABLE IF NOT EXISTS login_tokens (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_login_tokens_account
+  ON login_tokens(account_id);
+
+CREATE TABLE IF NOT EXISTS solve_sessions (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_solve_sessions_account
+  ON solve_sessions(account_id, ended_at, started_at);
+
+CREATE TABLE IF NOT EXISTS solves (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES solve_sessions(id) ON DELETE CASCADE,
+  scramble TEXT NOT NULL,
+  raw_ms INTEGER NOT NULL,
+  penalty TEXT NOT NULL DEFAULT 'none' CHECK (penalty IN ('none', 'plus2', 'dnf')),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_solves_session
+  ON solves(session_id, created_at);
+`;
+
+function toSolveDto(row: SolveRow): SolveDto {
+  return {
+    id: row.id,
+    sessionId: row.session_id,
+    scramble: row.scramble,
+    rawMs: row.raw_ms,
+    penalty: row.penalty,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export class QbikDb {
+  readonly db: DatabaseSync;
+
+  constructor(path: string) {
+    if (path !== ":memory:") {
+      mkdirSync(dirname(path), { recursive: true });
+    }
+    this.db = new DatabaseSync(path);
+    this.db.exec("PRAGMA journal_mode = WAL");
+    this.db.exec("PRAGMA foreign_keys = ON");
+    this.db.exec("PRAGMA busy_timeout = 5000");
+    this.db.exec(SCHEMA);
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  private count(sql: string, ...params: (string | number)[]): number {
+    const row = this.db.prepare(sql).get(...params) as CountRow | undefined;
+    return row?.count ?? 0;
+  }
+
+  // --- accounts -----------------------------------------------------------------
+
+  createAccount(params: {
+    kind: "user" | "guest";
+    username?: string | null;
+    usernameNorm?: string | null;
+    passwordHash?: string | null;
+    now: number;
+  }): AccountRow {
+    const id = crypto.randomUUID();
+    const expiresAt = params.kind === "guest" ? params.now + GUEST_TTL_MS : null;
+    this.db
+      .prepare(
+        `INSERT INTO accounts
+          (id, kind, username, username_norm, password_hash, created_at, last_seen_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        params.kind,
+        params.username ?? null,
+        params.usernameNorm ?? null,
+        params.passwordHash ?? null,
+        params.now,
+        params.now,
+        expiresAt,
+      );
+    return this.getAccount(id)!;
+  }
+
+  promoteGuest(accountId: string, username: string, usernameNorm: string, passwordHash: string): void {
+    this.db
+      .prepare(
+        `UPDATE accounts
+         SET kind = 'user', username = ?, username_norm = ?, password_hash = ?, expires_at = NULL
+         WHERE id = ? AND kind = 'guest'`,
+      )
+      .run(username, usernameNorm, passwordHash, accountId);
+  }
+
+  getAccount(id: string): AccountRow | null {
+    return (this.db.prepare("SELECT * FROM accounts WHERE id = ?").get(id) as AccountRow | undefined) ?? null;
+  }
+
+  findUserByUsernameNorm(usernameNorm: string): AccountRow | null {
+    return (
+      (this.db
+        .prepare("SELECT * FROM accounts WHERE kind = 'user' AND username_norm = ?")
+        .get(usernameNorm) as AccountRow | undefined) ?? null
+    );
+  }
+
+  touchAccount(account: AccountRow, now: number): AccountRow {
+    const expiresAt = account.kind === "guest" ? now + GUEST_TTL_MS : null;
+    this.db
+      .prepare("UPDATE accounts SET last_seen_at = ?, expires_at = ? WHERE id = ?")
+      .run(now, expiresAt, account.id);
+    return { ...account, last_seen_at: now, expires_at: expiresAt };
+  }
+
+  deleteAccount(accountId: string): void {
+    this.db.prepare("DELETE FROM accounts WHERE id = ?").run(accountId);
+  }
+
+  setPasswordHash(accountId: string, passwordHash: string): boolean {
+    const result = this.db
+      .prepare("UPDATE accounts SET password_hash = ? WHERE id = ? AND kind = 'user'")
+      .run(passwordHash, accountId);
+    return Number(result.changes) === 1;
+  }
+
+  deleteExpiredGuests(now: number): number {
+    const result = this.db
+      .prepare("DELETE FROM accounts WHERE kind = 'guest' AND last_seen_at <= ?")
+      .run(now - GUEST_TTL_MS);
+    return Number(result.changes);
+  }
+
+  // --- login tokens -------------------------------------------------------------
+
+  createLoginToken(accountId: string, tokenHash: string, now: number): LoginTokenRow {
+    const id = crypto.randomUUID();
+    const expiresAt = now + USER_TOKEN_TTL_MS;
+    this.db
+      .prepare(
+        `INSERT INTO login_tokens
+          (id, account_id, token_hash, created_at, last_seen_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, accountId, tokenHash, now, now, expiresAt);
+    return { id, account_id: accountId, token_hash: tokenHash, created_at: now, last_seen_at: now, expires_at: expiresAt };
+  }
+
+  findTokenByHash(tokenHash: string): (LoginTokenRow & { account: AccountRow }) | null {
+    const token = this.db
+      .prepare("SELECT * FROM login_tokens WHERE token_hash = ?")
+      .get(tokenHash) as LoginTokenRow | undefined;
+    if (!token) return null;
+    const account = this.getAccount(token.account_id);
+    if (!account) return null;
+    return { ...token, account };
+  }
+
+  touchToken(tokenId: string, now: number): void {
+    this.db.prepare("UPDATE login_tokens SET last_seen_at = ? WHERE id = ?").run(now, tokenId);
+  }
+
+  deleteToken(tokenId: string): void {
+    this.db.prepare("DELETE FROM login_tokens WHERE id = ?").run(tokenId);
+  }
+
+  deleteTokensForAccount(accountId: string): void {
+    this.db.prepare("DELETE FROM login_tokens WHERE account_id = ?").run(accountId);
+  }
+
+  deleteExpiredTokens(now: number): number {
+    const result = this.db.prepare("DELETE FROM login_tokens WHERE expires_at <= ?").run(now);
+    return Number(result.changes);
+  }
+
+  // --- sessions -----------------------------------------------------------------
+
+  getSession(id: string): SessionRow | null {
+    return (
+      (this.db.prepare("SELECT * FROM solve_sessions WHERE id = ?").get(id) as SessionRow | undefined) ?? null
+    );
+  }
+
+  getActiveSession(accountId: string): SessionRow | null {
+    return (
+      (this.db
+        .prepare(
+          `SELECT * FROM solve_sessions
+           WHERE account_id = ? AND ended_at IS NULL
+           ORDER BY started_at DESC LIMIT 1`,
+        )
+        .get(accountId) as SessionRow | undefined) ?? null
+    );
+  }
+
+  getSessionForAccount(sessionId: string, accountId: string): SessionRow | null {
+    return (
+      (this.db
+        .prepare("SELECT * FROM solve_sessions WHERE id = ? AND account_id = ?")
+        .get(sessionId, accountId) as SessionRow | undefined) ?? null
+    );
+  }
+
+  ensureActiveSession(accountId: string, now: number): SessionRow {
+    const existing = this.getActiveSession(accountId);
+    if (existing) return existing;
+    const count = this.count(
+      "SELECT COUNT(*) AS count FROM solve_sessions WHERE account_id = ?",
+      accountId,
+    );
+    const id = crypto.randomUUID();
+    this.db
+      .prepare(
+        `INSERT INTO solve_sessions (id, account_id, name, started_at, ended_at)
+         VALUES (?, ?, ?, ?, NULL)`,
+      )
+      .run(id, accountId, `Session ${count + 1}`, now);
+    return this.getSession(id)!;
+  }
+
+  resetActiveSession(accountId: string, now: number): SessionRow {
+    const current = this.ensureActiveSession(accountId, now);
+    const solveCount = this.count("SELECT COUNT(*) AS count FROM solves WHERE session_id = ?", current.id);
+    if (solveCount === 0) return current;
+
+    const sessionCount = this.count(
+      "SELECT COUNT(*) AS count FROM solve_sessions WHERE account_id = ?",
+      accountId,
+    );
+    const newId = crypto.randomUUID();
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.prepare("UPDATE solve_sessions SET ended_at = ? WHERE id = ?").run(now, current.id);
+      this.db
+        .prepare(
+          `INSERT INTO solve_sessions (id, account_id, name, started_at, ended_at)
+           VALUES (?, ?, ?, ?, NULL)`,
+        )
+        .run(newId, accountId, `Session ${sessionCount + 1}`, now);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+    return this.getSession(newId)!;
+  }
+
+  importGuestSessions(guestId: string, userId: string, now: number): void {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db
+        .prepare("UPDATE solve_sessions SET ended_at = ? WHERE account_id = ? AND ended_at IS NULL")
+        .run(now, guestId);
+      this.db
+        .prepare("UPDATE solve_sessions SET account_id = ?, name = 'Guest · ' || name WHERE account_id = ?")
+        .run(userId, guestId);
+      this.db.prepare("DELETE FROM accounts WHERE id = ?").run(guestId);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  currentSessionDto(session: SessionRow): CurrentSessionDto {
+    return {
+      id: session.id,
+      name: session.name,
+      startedAt: session.started_at,
+      solveCount: this.count("SELECT COUNT(*) AS count FROM solves WHERE session_id = ?", session.id),
+    };
+  }
+
+  listSessionSummaries(accountId: string): SessionSummaryDto[] {
+    const rows = this.db
+      .prepare(
+        `SELECT
+           ss.id,
+           ss.name,
+           ss.started_at,
+           ss.ended_at,
+           COUNT(s.id) AS solve_count,
+           SUM(CASE WHEN s.penalty = 'dnf' THEN 1 ELSE 0 END) AS dnf_count,
+           MIN(CASE WHEN s.penalty != 'dnf'
+             THEN s.raw_ms + CASE WHEN s.penalty = 'plus2' THEN 2000 ELSE 0 END
+             ELSE NULL END) AS best_ms,
+           AVG(CASE WHEN s.penalty != 'dnf'
+             THEN s.raw_ms + CASE WHEN s.penalty = 'plus2' THEN 2000 ELSE 0 END
+             ELSE NULL END) AS mean_ms
+         FROM solve_sessions ss
+         LEFT JOIN solves s ON s.session_id = ss.id
+         WHERE ss.account_id = ?
+         GROUP BY ss.id
+         ORDER BY ss.started_at DESC, ss.rowid DESC`,
+      )
+      .all(accountId) as unknown as SessionSummaryRow[];
+
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      startedAt: row.started_at,
+      endedAt: row.ended_at,
+      solveCount: Number(row.solve_count ?? 0),
+      dnfCount: Number(row.dnf_count ?? 0),
+      bestMs: row.best_ms === null ? null : Number(row.best_ms),
+      meanMs: row.mean_ms === null ? null : Number(row.mean_ms),
+      isActive: row.ended_at === null,
+    }));
+  }
+
+  // --- solves -------------------------------------------------------------------
+
+  listSolves(sessionId: string): SolveDto[] {
+    const rows = this.db
+      .prepare("SELECT * FROM solves WHERE session_id = ? ORDER BY created_at ASC, rowid ASC")
+      .all(sessionId) as unknown as SolveRow[];
+    return rows.map(toSolveDto);
+  }
+
+  createSolve(sessionId: string, scramble: string, rawMs: number, now: number): SolveDto {
+    const id = crypto.randomUUID();
+    this.db
+      .prepare(
+        `INSERT INTO solves (id, session_id, scramble, raw_ms, penalty, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'none', ?, ?)`,
+      )
+      .run(id, sessionId, scramble, rawMs, now, now);
+    return toSolveDto(
+      this.db.prepare("SELECT * FROM solves WHERE id = ?").get(id) as unknown as SolveRow,
+    );
+  }
+
+  findSolveForAccount(solveId: string, accountId: string): SolveRow | null {
+    return (
+      (this.db
+        .prepare(
+          `SELECT s.* FROM solves s
+           JOIN solve_sessions ss ON ss.id = s.session_id
+           WHERE s.id = ? AND ss.account_id = ?`,
+        )
+        .get(solveId, accountId) as SolveRow | undefined) ?? null
+    );
+  }
+
+  updateSolvePenalty(solveId: string, accountId: string, penalty: Penalty, now: number): SolveDto | null {
+    const existing = this.findSolveForAccount(solveId, accountId);
+    if (!existing) return null;
+    this.db
+      .prepare("UPDATE solves SET penalty = ?, updated_at = ? WHERE id = ?")
+      .run(penalty, now, solveId);
+    return toSolveDto(
+      this.db.prepare("SELECT * FROM solves WHERE id = ?").get(solveId) as unknown as SolveRow,
+    );
+  }
+
+  deleteSolve(solveId: string, accountId: string): boolean {
+    const existing = this.findSolveForAccount(solveId, accountId);
+    if (!existing) return false;
+    this.db.prepare("DELETE FROM solves WHERE id = ?").run(solveId);
+    return true;
+  }
+
+  deleteExpiredData(now: number): void {
+    this.deleteExpiredGuests(now);
+    this.deleteExpiredTokens(now);
+  }
+}
+
+export function toMeDto(account: AccountRow): MeDto {
+  return {
+    id: account.id,
+    kind: account.kind,
+    username: account.username,
+    createdAt: account.created_at,
+    expiresAt: account.kind === "guest" ? account.expires_at : null,
+  };
+}
