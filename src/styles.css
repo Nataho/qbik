@@ -502,6 +502,11 @@ p {
   text-underline-offset: 3px;
 }
 
+.text-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .spinner {
   width: 18px;
   height: 18px;

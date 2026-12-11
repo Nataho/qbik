@@ -170,6 +170,7 @@ export function FindPage() {
 
   const handlePaste = (event: FormEvent) => {
     event.preventDefault();
+    if (solving) return;
     const normalized = normalizeScramble(pasteText);
     if (normalized === null) {
       setPasteError("Use face turns like R, U', F2. Rotations and slice moves are not supported.");
@@ -260,6 +261,7 @@ export function FindPage() {
   };
 
   const handleLoadExample = (example: SavedExampleDto) => {
+    if (solving) return;
     const exampleFacelets = faceletStringToFacelets(faceletsToFaceletString(example.facelets));
     setFacelets(exampleFacelets);
     setOriginalScramble(example.scramble);
@@ -396,8 +398,9 @@ export function FindPage() {
                   spellCheck={false}
                   autoComplete="off"
                   maxLength={240}
+                  disabled={solving}
                 />
-                <button type="submit" className="btn btn--outline">
+                <button type="submit" className="btn btn--outline" disabled={solving}>
                   Load
                 </button>
               </div>
@@ -655,7 +658,12 @@ export function FindPage() {
                     {example.scramble}
                   </code>
                   <div className="example-actions">
-                    <button type="button" className="text-button" onClick={() => handleLoadExample(example)}>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => handleLoadExample(example)}
+                      disabled={solving}
+                    >
                       Load
                     </button>
                     <button
