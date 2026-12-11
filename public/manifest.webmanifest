@@ -2,13 +2,14 @@
   "name": "Qbik · Speedcubing timer",
   "short_name": "Qbik",
   "description": "A fast, self-hosted speedcubing timer.",
-  "start_url": "/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#121317",
   "theme_color": "#15161a",
   "icons": [
     {
-      "src": "/favicon.svg",
+      "src": "favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"

@@ -53,6 +53,8 @@ export interface CreateAppOptions {
   scrambles?: ScrambleSource;
   serveClient?: boolean;
   clientDir?: string;
+  cookiePath?: string;
+  scriptHashes?: string[];
   now?: () => number;
 }
 
@@ -83,18 +85,18 @@ function isSecureRequest(c: Context<AppEnv>): boolean {
   }
 }
 
-function setAuthCookie(c: Context<AppEnv>, token: string): void {
+function setAuthCookie(c: Context<AppEnv>, token: string, cookiePath: string): void {
   setCookie(c, COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "Lax",
     secure: isSecureRequest(c),
-    path: "/",
+    path: cookiePath,
     maxAge: SESSION_COOKIE_MAX_AGE,
   });
 }
 
-function clearAuthCookie(c: Context<AppEnv>): void {
-  deleteCookie(c, COOKIE_NAME, { path: "/" });
+function clearAuthCookie(c: Context<AppEnv>, cookiePath: string): void {
+  deleteCookie(c, COOKIE_NAME, { path: cookiePath });
 }
 
 function clientIp(c: Context): string {
@@ -124,10 +126,24 @@ function validateScramble(value: unknown): string {
 
 export function createApp(options: CreateAppOptions): Hono<AppEnv> {
   const { db, serveClient = false, clientDir } = options;
+  const cookiePath = options.cookiePath || "/";
   const scrambles = options.scrambles ?? new ScrambleService();
   const clock = options.now ?? (() => Date.now());
   const rateLimiter = new RateLimiter();
   const app = new Hono<AppEnv>();
+  const scriptHashes = options.scriptHashes ?? [];
+  const scriptSrc = ["'self'", ...scriptHashes.map((hash) => `'sha256-${hash}'`)].join(" ");
+  const contentSecurityPolicy = [
+    "default-src 'self'",
+    `script-src ${scriptSrc}`,
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self' data:",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join("; ");
 
   app.use("*", async (c, next) => {
     await next();
@@ -135,10 +151,7 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
     c.header("Referrer-Policy", "strict-origin-when-cross-origin");
     c.header("X-Frame-Options", "DENY");
     c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-    c.header(
-      "Content-Security-Policy",
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
-    );
+    c.header("Content-Security-Policy", contentSecurityPolicy);
   });
 
   app.use("/api/*", async (c, next) => {
@@ -161,7 +174,7 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
 
     if (!found || found.expires_at <= now) {
       if (found) db.deleteToken(found.id);
-      clearAuthCookie(c);
+      clearAuthCookie(c, cookiePath);
       c.set("account", null);
       c.set("token", null);
       await next();
@@ -173,7 +186,7 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
       found.account.last_seen_at <= now - GUEST_TTL_MS
     ) {
       db.deleteAccount(found.account.id);
-      clearAuthCookie(c);
+      clearAuthCookie(c, cookiePath);
       c.set("account", null);
       c.set("token", null);
       await next();
@@ -198,7 +211,7 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
     db.ensureActiveSession(account.id, now);
     const token = newLoginToken();
     db.createLoginToken(account.id, hashToken(token), now);
-    setAuthCookie(c, token);
+    setAuthCookie(c, token, cookiePath);
     return c.json({ me: toMeDto(account) });
   });
 
@@ -244,7 +257,7 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
       db.ensureActiveSession(account.id, now);
       const token = newLoginToken();
       db.createLoginToken(account.id, hashToken(token), now);
-      setAuthCookie(c, token);
+      setAuthCookie(c, token, cookiePath);
     }
 
     db.ensureActiveSession(account.id, now);
@@ -299,7 +312,7 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
     db.ensureActiveSession(user.id, now);
     const token = newLoginToken();
     db.createLoginToken(user.id, hashToken(token), now);
-    setAuthCookie(c, token);
+    setAuthCookie(c, token, cookiePath);
 
     const response: AuthResponseDto = { me: toMeDto(user), importedGuestSolves };
     return c.json(response);
@@ -308,7 +321,7 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
   app.post("/api/auth/logout", (c) => {
     const token = c.get("token");
     if (token) db.deleteToken(token.id);
-    clearAuthCookie(c);
+    clearAuthCookie(c, cookiePath);
     return c.json({ ok: true });
   });
 

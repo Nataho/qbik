@@ -9,6 +9,7 @@ import type {
   SessionSummaryDto,
   SolveDto,
 } from "../shared/types";
+import { getBasePath } from "./lib/basePath";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -24,7 +25,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (init.body !== undefined && !headers.has("content-type")) {
     headers.set("content-type", "application/json");
   }
-  const response = await fetch(path, {
+  const response = await fetch(`${getBasePath()}${path}`, {
     credentials: "same-origin",
     ...init,
     headers,

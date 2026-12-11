@@ -3,6 +3,7 @@ import { AppProvider, useApp } from "./AppContext";
 import { Header } from "./components/Header";
 import { Spinner } from "./components/icons";
 import { ToastProvider } from "./components/ToastProvider";
+import { getRouterBasename } from "./lib/basePath";
 import { AccountPage } from "./pages/AccountPage";
 import { FindPage } from "./pages/FindPage";
 import { HistoryPage } from "./pages/HistoryPage";
@@ -68,7 +69,7 @@ function Shell() {
 
 export function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={getRouterBasename()}>
       <ToastProvider>
         <AppProvider>
           <Shell />

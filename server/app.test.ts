@@ -48,6 +48,21 @@ describe("Qbik API", () => {
     });
   });
 
+  it("scopes auth cookies to a configured path prefix", async () => {
+    const scopedApp = createApp({
+      db,
+      scrambles: { take: async () => fakeScramble },
+      cookiePath: "/qbik",
+      now: () => now,
+    });
+    const guest = await jsonRequest(scopedApp, "/api/auth/guest", { method: "POST" });
+    const setCookie = guest.headers.get("set-cookie") || "";
+    expect(setCookie).toContain("Path=/qbik");
+    const cookie = cookieFrom(guest);
+    const bootstrap = await jsonRequest(scopedApp, "/api/bootstrap", { cookie });
+    expect(bootstrap.status).toBe(200);
+  });
+
   it("creates a guest and a current session", async () => {
     const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
     expect(guest.status).toBe(200);

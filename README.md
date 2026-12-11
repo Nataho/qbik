@@ -109,6 +109,7 @@ Start command:   npm start
 ```text
 QB_DATA_DIR=/srv/qbik-data
 COOKIE_SECURE=auto
+QB_BASE_PATH=/qbik
 ```
 
 Homedroid sets `PORT`, `HOST`, and `NODE_ENV=production` itself.
@@ -123,9 +124,19 @@ The default production fallback is also `/srv/qbik-data` when `/srv` exists, but
 
 Keep the app on your LAN or tailnet. Homedroid's direct LAN address is HTTP; the Tailscale or reverse-proxy HTTPS address is the one to use for signing in.
 
+Qbik supports being mounted under a Tailscale Serve path. For port 3010:
+
+```sh
+tailscale serve --bg --set-path=/qbik 3010
+```
+
+The app is then at `https://<machine>.<tailnet>.ts.net/qbik/`. Tailscale strips `/qbik` before forwarding, so the Node process still receives requests at `/`; the browser-side base-path bootstrap and relative Vite assets keep links, the solver worker, and API calls under `/qbik`.
+
+- Set `QB_BASE_PATH=/qbik` in the deployment environment. This scopes the auth cookie to `/qbik` and also makes the server accept a preserved `/qbik/...` prefix from other proxies.
+- The Vite build needs no base-path flag; assets are relative.
+- Access the app through the configured path when `QB_BASE_PATH` is set. With no path prefix, leave it unset.
 - `COOKIE_SECURE=auto` follows the request protocol and `X-Forwarded-Proto`.
 - If you only reach the app over HTTPS and auto-detection gives you trouble, set `COOKIE_SECURE=true`.
-- Do not put Qbik behind a subpath. The SPA expects to be served at `/` of its own host or port.
 
 ### Backups
 
