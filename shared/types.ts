@@ -57,6 +57,15 @@ export interface AuthResponseDto {
   importedGuestSolves: boolean;
 }
 
+export interface SavedExampleDto {
+  id: string;
+  name: string;
+  scramble: string;
+  solution: string;
+  facelets: Facelets;
+  createdAt: number;
+}
+
 export interface SessionResetResponseDto {
   currentSession: CurrentSessionDto;
   solves: SolveDto[];

@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { applyScramble, solvedFacelets } from "./cube";
+import {
+  applyScramble,
+  faceletStringToFacelets,
+  faceletsToFaceletString,
+  invertAlgorithm,
+  normalizeScramble,
+  SOLVED_FACELET_STRING,
+  solvedFacelets,
+  validateFaceletString,
+} from "./cube";
 
 function row(face: string[], index: number): string[] {
   return face.slice(index * 3, index * 3 + 3);
@@ -50,5 +59,35 @@ describe("cube facelets", () => {
 
   it("ignores unknown tokens instead of crashing", () => {
     expect(applyScramble("R x U2")).toEqual(applyScramble("R U2"));
+  });
+});
+
+describe("facelet strings", () => {
+  it("round-trips a state through the 54-character format", () => {
+    const facelets = applyScramble("R U R' U' F2 D");
+    const value = faceletsToFaceletString(facelets);
+    expect(value).toHaveLength(54);
+    expect(faceletStringToFacelets(value)).toEqual(facelets);
+  });
+
+  it("accepts the solved string and rejects wrong counts or centers", () => {
+    expect(validateFaceletString(SOLVED_FACELET_STRING)).toBeNull();
+    expect(validateFaceletString(SOLVED_FACELET_STRING.slice(0, -1) + "U")).toContain("9 times");
+    const wrongCenter = SOLVED_FACELET_STRING.split("");
+    [wrongCenter[4], wrongCenter[13]] = [wrongCenter[13]!, wrongCenter[4]!];
+    expect(validateFaceletString(wrongCenter.join(""))).toContain("centre");
+    expect(validateFaceletString("too short")).not.toBeNull();
+  });
+
+  it("normalizes valid scrambles and rejects rotations", () => {
+    expect(normalizeScramble("  R  U R' U' F2  ")).toBe("R U R' U' F2");
+    expect(normalizeScramble("R x U2")).toBeNull();
+    expect(normalizeScramble("R2' U")).toBeNull();
+    expect(normalizeScramble("")).toBe("");
+  });
+
+  it("inverts an algorithm by reversing moves and flipping turns", () => {
+    expect(invertAlgorithm("R U R' U' F2")).toBe("F2 U R U' R'");
+    expect(invertAlgorithm("")).toBe("");
   });
 });

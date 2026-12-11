@@ -8,6 +8,7 @@ interface ConfirmDialogProps {
   onConfirm(): void;
   onCancel(): void;
   busy?: boolean;
+  danger?: boolean;
 }
 
 export function ConfirmDialog({
@@ -18,6 +19,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   busy = false,
+  danger = false,
 }: ConfirmDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -50,7 +52,12 @@ export function ConfirmDialog({
           <button type="button" className="btn btn--ghost" onClick={onCancel} disabled={busy}>
             Cancel
           </button>
-          <button type="button" className="btn btn--accent" onClick={onConfirm} disabled={busy}>
+          <button
+            type="button"
+            className={`btn ${danger ? "btn--danger" : "btn--accent"}`}
+            onClick={onConfirm}
+            disabled={busy}
+          >
             {busy ? "Working…" : confirmLabel}
           </button>
         </div>

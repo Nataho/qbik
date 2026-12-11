@@ -20,6 +20,10 @@ const FACE_NORMALS: Record<FaceName, Vec3> = {
 
 const FACE_KEYS: FaceName[] = ["U", "R", "F", "D", "L", "B"];
 
+export const FACELET_FACE_ORDER = ["U", "R", "F", "D", "L", "B"] as const;
+export const SOLVED_FACELET_STRING =
+  "UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB";
+
 interface MoveDefinition {
   axis: Axis;
   layer: -1 | 1;
@@ -153,4 +157,68 @@ export function applyScramble(scramble: string): Facelets {
     facelets[projected.face][projected.row * 3 + projected.col] = sticker.color;
   }
   return facelets;
+}
+
+export function faceletsToFaceletString(facelets: Facelets): string {
+  return FACELET_FACE_ORDER.map((face) => facelets[face].join("")).join("");
+}
+
+export function faceletStringToFacelets(value: string): Facelets {
+  if (value.length !== 54) {
+    throw new Error("A cube schematic needs exactly 54 stickers.");
+  }
+  const facelets = solvedFacelets();
+  FACELET_FACE_ORDER.forEach((face, faceIndex) => {
+    facelets[face] = value
+      .slice(faceIndex * 9, faceIndex * 9 + 9)
+      .split("");
+  });
+  return facelets;
+}
+
+export function validateFaceletString(value: string): string | null {
+  if (value.length !== 54) return "The schematic needs exactly 54 stickers.";
+  if (!/^[URFDLB]{54}$/.test(value)) {
+    return "Every sticker needs a cube colour.";
+  }
+
+  for (const face of FACELET_FACE_ORDER) {
+    const count = [...value].filter((color) => color === face).length;
+    if (count !== 9) {
+      return `The ${face} colour appears ${count} times; it needs to appear 9 times.`;
+    }
+  }
+
+  for (let faceIndex = 0; faceIndex < FACELET_FACE_ORDER.length; faceIndex += 1) {
+    const center = value[faceIndex * 9 + 4];
+    if (center !== FACELET_FACE_ORDER[faceIndex]) {
+      return "The centre stickers must stay on their face colours.";
+    }
+  }
+
+  return null;
+}
+
+export function normalizeScramble(input: string): string | null {
+  const tokens = input.trim().split(/\s+/).filter(Boolean);
+  if (tokens.some((token) => !/^[URFDLB](?:2|')?$/.test(token))) return null;
+  return tokens.join(" ");
+}
+
+export function invertAlgorithm(algorithm: string): string {
+  return algorithm
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .reverse()
+    .map((move) => {
+      if (move.endsWith("2")) return move;
+      if (move.endsWith("'")) return move.slice(0, -1);
+      return `${move}'`;
+    })
+    .join(" ");
+}
+
+export function isSolvedFacelets(facelets: Facelets): boolean {
+  return faceletsToFaceletString(facelets) === SOLVED_FACELET_STRING;
 }

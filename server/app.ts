@@ -21,6 +21,12 @@ import {
 } from "./auth";
 import { RateLimiter } from "./rate-limit";
 import { ScrambleService } from "./scramble";
+import {
+  applyScramble,
+  faceletsToFaceletString,
+  normalizeScramble,
+  validateFaceletString,
+} from "../shared/cube";
 import type { AuthResponseDto, BootstrapDto, Penalty, ScrambleDto } from "../shared/types";
 
 const COOKIE_NAME = "qbik_session";
@@ -375,6 +381,59 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
     const account = requireAccount(c);
     const deleted = db.deleteSolve(c.req.param("id"), account.id);
     if (!deleted) throw new ApiError(404, "Solve not found.");
+    return c.json({ ok: true });
+  });
+
+  app.get("/api/examples", (c) => {
+    const account = requireAccount(c);
+    return c.json({ examples: db.listExamples(account.id) });
+  });
+
+  app.post("/api/examples", async (c) => {
+    const account = requireAccount(c);
+    const body = await readJson(c);
+    const name = typeof body?.name === "string" ? body.name.trim() : "";
+    const rawScramble = typeof body?.scramble === "string" ? body.scramble : "";
+    const rawSolution = typeof body?.solution === "string" ? body.solution : "";
+    const facelets = typeof body?.facelets === "string" ? body.facelets : "";
+
+    if (name.length < 1 || name.length > 60) {
+      throw new ApiError(400, "Give the example a name of 1–60 characters.");
+    }
+    if (rawScramble.length > 240 || rawSolution.length > 240) {
+      throw new ApiError(400, "The saved algorithm is too long.");
+    }
+    const scramble = normalizeScramble(rawScramble);
+    const solution = normalizeScramble(rawSolution);
+    if (scramble === null || solution === null) {
+      throw new ApiError(400, "The saved algorithms contain an invalid move.");
+    }
+    if (!scramble || !solution) {
+      throw new ApiError(400, "The example needs both a scramble and a solution.");
+    }
+
+    const faceletError = validateFaceletString(facelets);
+    if (faceletError) throw new ApiError(400, faceletError);
+
+    const reconstructed = faceletsToFaceletString(applyScramble(scramble));
+    if (reconstructed !== facelets) {
+      throw new ApiError(400, "That scramble does not produce the saved schematic.");
+    }
+
+    const example = db.createExample(account.id, {
+      name,
+      scramble,
+      solution,
+      facelets,
+      now: clock(),
+    });
+    return c.json({ example });
+  });
+
+  app.delete("/api/examples/:id", (c) => {
+    const account = requireAccount(c);
+    const deleted = db.deleteExample(c.req.param("id"), account.id);
+    if (!deleted) throw new ApiError(404, "Example not found.");
     return c.json({ ok: true });
   });
 

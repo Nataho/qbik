@@ -18,6 +18,8 @@ Built for [Homedroid](https://github.com/sudiptacmd/homedroid): one Node process
 - Username/password accounts
 - Guest solves transfer to a new account, or import into an existing account
 - Session history page, ready for the later 3D replay work
+- **Find a scramble** page: draw or paste a cube state, get a near-optimal solution and a scramble that recreates it
+- Saved example scrambles with names, private to each account
 - SQLite storage, UTC timestamps, and no external services
 
 ## Stack
@@ -26,6 +28,7 @@ Built for [Homedroid](https://github.com/sudiptacmd/homedroid): one Node process
 - Hono server
 - Node's built-in `node:sqlite`
 - `cubing` for WCA random-state scrambles
+- `min2phase.js` for near-optimal 3x3 solving in a browser Web Worker
 - scrypt password hashing
 - Vitest
 
@@ -69,6 +72,19 @@ Passwords are hashed with Node's `scrypt`. Login attempts are rate-limited.
 ## Sessions
 
 A reset does not delete solves. It closes the current session and creates the next one. Stats and the timer list start fresh, and the old session stays on the History page. Session and solve timestamps are stored in UTC.
+
+## Find a scramble
+
+The Find page has two ways to enter a cube state:
+
+- **Draw state** — paint the six faces. Centres are locked, and the orientation is always green front / white top.
+- **Paste scramble** — enter a face-turn algorithm. Qbik fills the schematic and keeps the exact input sequence.
+
+The solver runs in a browser Web Worker using Kociemba's two-phase algorithm. It returns one near-optimal sequence, usually around 18–22 moves. When the state was drawn, the scramble output is the inverse of that solution and is verified to reproduce the schematic. When the exact scramble was pasted, that original sequence is preserved.
+
+A cube state does not uniquely determine the original scramble. The generated scramble is an equivalent way to reach the same state, not a recovery of the original path.
+
+Solved states can be saved as named examples. They are private to the account (or guest), stored server-side, and can be loaded back into the schematic, copied, or deleted.
 
 ## Deploy on Homedroid
 
@@ -126,6 +142,7 @@ accounts(id, kind, username, password_hash, created_at, last_seen_at, expires_at
 login_tokens(id, account_id, token_hash, created_at, last_seen_at, expires_at)
 solve_sessions(id, account_id, name, started_at, ended_at)
 solves(id, session_id, scramble, raw_ms, penalty, created_at, updated_at)
+saved_examples(id, account_id, name, scramble, solution, facelets, created_at)
 ```
 
 `kind` is `user` or `guest`. Penalty is `none`, `plus2`, or `dnf`. Every solve stores its scramble, so the future 3D history view will not need a migration.
@@ -136,6 +153,14 @@ solves(id, session_id, scramble, raw_ms, penalty, created_at, updated_at)
 - Per-solve detail and session management
 - Optional inspection time
 - Import/export
+
+## Third-party
+
+- `cubing` — MPL-2.0 / GPL-3.0-or-later — WCA random-state scrambles
+- `min2phase.js` — MIT (or GPL-3.0) — Kociemba two-phase solver
+- `Hono`, `React`, `Vite`, and the other dependencies keep their own licenses.
+
+Full notices are in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## License
 

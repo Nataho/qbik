@@ -5,6 +5,7 @@ import type {
   Penalty,
   ScrambleDto,
   SessionResetResponseDto,
+  SavedExampleDto,
   SessionSummaryDto,
   SolveDto,
 } from "../shared/types";
@@ -111,5 +112,27 @@ export const api = {
 
   sessions(): Promise<{ sessions: SessionSummaryDto[] }> {
     return request("/api/sessions");
+  },
+
+  examples(): Promise<{ examples: SavedExampleDto[] }> {
+    return request("/api/examples");
+  },
+
+  saveExample(input: {
+    name: string;
+    scramble: string;
+    solution: string;
+    facelets: string;
+  }): Promise<{ example: SavedExampleDto }> {
+    return request("/api/examples", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteExample(id: string): Promise<{ ok: true }> {
+    return request(`/api/examples/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
   },
 };

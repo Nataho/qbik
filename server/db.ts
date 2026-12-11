@@ -5,9 +5,11 @@ import type {
   CurrentSessionDto,
   MeDto,
   Penalty,
+  SavedExampleDto,
   SessionSummaryDto,
   SolveDto,
 } from "../shared/types";
+import { faceletStringToFacelets } from "../shared/cube";
 
 export const GUEST_TTL_MS = 4 * 60 * 60 * 1000;
 export const USER_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -59,6 +61,16 @@ interface SessionSummaryRow {
   dnf_count: number;
   best_ms: number | null;
   mean_ms: number | null;
+}
+
+interface SavedExampleRow {
+  id: string;
+  account_id: string;
+  name: string;
+  scramble: string;
+  solution: string;
+  facelets: string;
+  created_at: number;
 }
 
 interface CountRow {
@@ -116,6 +128,19 @@ CREATE TABLE IF NOT EXISTS solves (
 
 CREATE INDEX IF NOT EXISTS idx_solves_session
   ON solves(session_id, created_at);
+
+CREATE TABLE IF NOT EXISTS saved_examples (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  scramble TEXT NOT NULL,
+  solution TEXT NOT NULL,
+  facelets TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_saved_examples_account
+  ON saved_examples(account_id, created_at);
 `;
 
 function toSolveDto(row: SolveRow): SolveDto {
@@ -460,10 +485,65 @@ export class QbikDb {
     return true;
   }
 
+  // --- saved examples ----------------------------------------------------------
+
+  listExamples(accountId: string): SavedExampleDto[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM saved_examples
+         WHERE account_id = ?
+         ORDER BY created_at DESC, rowid DESC
+         LIMIT 200`,
+      )
+      .all(accountId) as unknown as SavedExampleRow[];
+    return rows.map(toExampleDto);
+  }
+
+  createExample(
+    accountId: string,
+    input: {
+      name: string;
+      scramble: string;
+      solution: string;
+      facelets: string;
+      now: number;
+    },
+  ): SavedExampleDto {
+    const id = crypto.randomUUID();
+    this.db
+      .prepare(
+        `INSERT INTO saved_examples
+          (id, account_id, name, scramble, solution, facelets, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, accountId, input.name, input.scramble, input.solution, input.facelets, input.now);
+    return toExampleDto(
+      this.db.prepare("SELECT * FROM saved_examples WHERE id = ?").get(id) as unknown as SavedExampleRow,
+    );
+  }
+
+  deleteExample(id: string, accountId: string): boolean {
+    const result = this.db
+      .prepare("DELETE FROM saved_examples WHERE id = ? AND account_id = ?")
+      .run(id, accountId);
+    return Number(result.changes) === 1;
+  }
+
   deleteExpiredData(now: number): void {
     this.deleteExpiredGuests(now);
     this.deleteExpiredTokens(now);
   }
+}
+
+function toExampleDto(row: SavedExampleRow): SavedExampleDto {
+  return {
+    id: row.id,
+    name: row.name,
+    scramble: row.scramble,
+    solution: row.solution,
+    facelets: faceletStringToFacelets(row.facelets),
+    createdAt: row.created_at,
+  };
 }
 
 export function toMeDto(account: AccountRow): MeDto {

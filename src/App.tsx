@@ -4,6 +4,7 @@ import { Header } from "./components/Header";
 import { Spinner } from "./components/icons";
 import { ToastProvider } from "./components/ToastProvider";
 import { AccountPage } from "./pages/AccountPage";
+import { FindPage } from "./pages/FindPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
@@ -13,7 +14,14 @@ function Shell() {
   const { ready, startupError, reload } = useApp();
   const location = useLocation();
   const isAuthRoute = location.pathname === "/login" || location.pathname === "/register";
-  const page = location.pathname === "/history" ? "history" : location.pathname === "/" ? "speed" : "account";
+  const page =
+    location.pathname === "/history"
+      ? "history"
+      : location.pathname === "/find"
+        ? "find"
+        : location.pathname === "/"
+          ? "speed"
+          : "account";
 
   if (!ready) {
     return (
@@ -46,6 +54,7 @@ function Shell() {
       <main className="app-main">
         <Routes>
           <Route path="/" element={<SpeedPage />} />
+          <Route path="/find" element={<FindPage />} />
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/account" element={<AccountPage />} />
           <Route path="/login" element={<LoginPage />} />

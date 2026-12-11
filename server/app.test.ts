@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "./app";
 import { QbikDb } from "./db";
+import { applyScramble, faceletsToFaceletString } from "../shared/cube";
 import type { ScrambleDto } from "../shared/types";
 
 const fakeScramble: ScrambleDto = {
@@ -196,5 +197,95 @@ describe("Qbik API", () => {
     const response = await jsonRequest(app, "/api/scramble", { cookie });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(fakeScramble);
+  });
+
+  it("saves, lists and deletes a solved example", async () => {
+    const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
+    const cookie = cookieFrom(guest);
+    const scramble = "R U R' U'";
+    const facelets = faceletsToFaceletString(applyScramble(scramble));
+
+    const created = await jsonRequest(app, "/api/examples", {
+      method: "POST",
+      cookie,
+      body: JSON.stringify({
+        name: "Blindfolded example",
+        scramble,
+        solution: "U R U' R'",
+        facelets,
+      }),
+    });
+    expect(created.status).toBe(200);
+    const createdBody = await created.json() as { example: { id: string; name: string; facelets: unknown } };
+    expect(createdBody.example.name).toBe("Blindfolded example");
+
+    const listed = await jsonRequest(app, "/api/examples", { cookie });
+    const listedBody = await listed.json() as { examples: { id: string }[] };
+    expect(listedBody.examples).toHaveLength(1);
+
+    const deleted = await jsonRequest(app, `/api/examples/${createdBody.example.id}`, {
+      method: "DELETE",
+      cookie,
+    });
+    expect(deleted.status).toBe(200);
+    const empty = await jsonRequest(app, "/api/examples", { cookie });
+    expect((await empty.json() as { examples: unknown[] }).examples).toHaveLength(0);
+  });
+
+  it("deletes saved examples when the guest expires", async () => {
+    const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
+    const cookie = cookieFrom(guest);
+    const scramble = "R U";
+    const facelets = faceletsToFaceletString(applyScramble(scramble));
+    const saved = await jsonRequest(app, "/api/examples", {
+      method: "POST",
+      cookie,
+      body: JSON.stringify({ name: "Temporary", scramble, solution: "U' R'", facelets }),
+    });
+    expect(saved.status).toBe(200);
+    expect(
+      (db.db.prepare("SELECT COUNT(*) AS count FROM saved_examples").get() as { count: number }).count,
+    ).toBe(1);
+
+    now += 4 * 60 * 60 * 1000 + 1;
+    const expired = await jsonRequest(app, "/api/bootstrap", { cookie });
+    expect(expired.status).toBe(401);
+    expect(
+      (db.db.prepare("SELECT COUNT(*) AS count FROM saved_examples").get() as { count: number }).count,
+    ).toBe(0);
+  });
+
+  it("keeps examples private and rejects scrambles that do not match the schematic", async () => {
+    const firstGuest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
+    const firstCookie = cookieFrom(firstGuest);
+    const scramble = "R U R' U'";
+    const facelets = faceletsToFaceletString(applyScramble(scramble));
+
+    const created = await jsonRequest(app, "/api/examples", {
+      method: "POST",
+      cookie: firstCookie,
+      body: JSON.stringify({ name: "Mine", scramble, solution: "U R U' R'", facelets }),
+    });
+    const createdBody = await created.json() as { example: { id: string } };
+
+    const mismatch = await jsonRequest(app, "/api/examples", {
+      method: "POST",
+      cookie: firstCookie,
+      body: JSON.stringify({
+        name: "Broken",
+        scramble: "R U",
+        solution: "U' R'",
+        facelets,
+      }),
+    });
+    expect(mismatch.status).toBe(400);
+
+    const secondGuest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
+    const secondCookie = cookieFrom(secondGuest);
+    const stolen = await jsonRequest(app, `/api/examples/${createdBody.example.id}`, {
+      method: "DELETE",
+      cookie: secondCookie,
+    });
+    expect(stolen.status).toBe(404);
   });
 });

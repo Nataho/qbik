@@ -44,10 +44,16 @@ export function StatsPanel({ stats, solveCount }: { stats: StatsDto; solveCount:
 
       <div className="panel-footer">
         <p className="panel-note">{dnfNote}</p>
-        <Link to="/history" className="panel-cta">
-          History
-          <ArrowRightIcon />
-        </Link>
+        <div className="panel-links">
+          <Link to="/find" className="panel-cta panel-cta--yellow">
+            Find
+            <ArrowRightIcon />
+          </Link>
+          <Link to="/history" className="panel-cta">
+            History
+            <ArrowRightIcon />
+          </Link>
+        </div>
       </div>
     </section>
   );
