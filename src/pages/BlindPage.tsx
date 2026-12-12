@@ -342,6 +342,8 @@ export function BlindPage() {
       setScramble(response.scramble);
       setExampleId("");
       setParityPressed(false);
+      setEdgeInput("");
+      setCornerInput("");
       clearResult();
     } catch (error) {
       setScrambleError(error instanceof Error ? error.message : "Could not load a scramble.");
@@ -365,6 +367,8 @@ export function BlindPage() {
     setExampleId(id);
     setScramble(example.scramble);
     setParityPressed(false);
+    setEdgeInput("");
+    setCornerInput("");
     clearResult();
   };
 
