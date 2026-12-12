@@ -109,7 +109,6 @@ Start command:   npm start
 ```text
 QB_DATA_DIR=/srv/qbik-data
 COOKIE_SECURE=auto
-QB_BASE_PATH=/qbik
 ```
 
 Homedroid sets `PORT`, `HOST`, and `NODE_ENV=production` itself.
@@ -124,17 +123,24 @@ The default production fallback is also `/srv/qbik-data` when `/srv` exists, but
 
 Keep the app on your LAN or tailnet. Homedroid's direct LAN address is HTTP; the Tailscale or reverse-proxy HTTPS address is the one to use for signing in.
 
-Qbik supports being mounted under a Tailscale Serve path. For port 3010:
+Qbik supports being mounted under a Tailscale Serve path while still being usable at the device's own port. For port 3010:
 
 ```sh
 tailscale serve --bg --set-path=/qbik 3010
 ```
 
-The app is then at `https://<machine>.<tailnet>.ts.net/qbik/`. Tailscale strips `/qbik` before forwarding, so the Node process still receives requests at `/`; the browser-side base-path bootstrap and relative Vite assets keep links, the solver worker, and API calls under `/qbik`.
+The app is then available at both:
 
-- Set `QB_BASE_PATH=/qbik` in the deployment environment. This scopes the auth cookie to `/qbik` and also makes the server accept a preserved `/qbik/...` prefix from other proxies.
-- The Vite build needs no base-path flag; assets are relative.
-- Access the app through the configured path when `QB_BASE_PATH` is set. With no path prefix, leave it unset.
+```text
+http://<device>:3010/             # direct LAN / device address
+https://<machine>.<tailnet>.ts.net/qbik/   # tailnet HTTPS
+```
+
+Tailscale strips `/qbik` before forwarding, so the Node process receives requests at `/`. The browser-side base-path bootstrap and relative Vite assets keep links, the solver worker, and API calls correct at either address.
+
+- No path-specific build command is needed.
+- `QB_BASE_PATH` is optional. Set it only if a proxy preserves the prefix instead of stripping it; Tailscale strips it. The server also accepts a preserved prefix when this is set.
+- Auth cookies default to `/`, so the same deployment works at both the device port and the `/qbik` path. If you only ever use the path and want a path-scoped cookie, set `QB_COOKIE_PATH=/qbik`; this intentionally breaks root access.
 - `COOKIE_SECURE=auto` follows the request protocol and `X-Forwarded-Proto`.
 - If you only reach the app over HTTPS and auto-detection gives you trouble, set `COOKIE_SECURE=true`.
 

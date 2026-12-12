@@ -22,6 +22,13 @@ function normalizeBasePath(value: string | undefined): string {
   return normalized;
 }
 
+function normalizeCookiePath(value: string | undefined): string {
+  const raw = String(value ?? "/").trim() || "/";
+  if (raw === "/") return "/";
+  const normalized = normalizeBasePath(raw);
+  return normalized || "/";
+}
+
 function findInlineBaseScriptHashes(indexPath: string): string[] {
   try {
     const html = readFileSync(indexPath, "utf8");
@@ -37,6 +44,10 @@ function findInlineBaseScriptHashes(indexPath: string): string[] {
 const port = Number(process.env.PORT ?? 3001);
 const isProduction = process.env.NODE_ENV === "production";
 const basePath = normalizeBasePath(process.env.QB_BASE_PATH);
+// Default to a host-wide cookie so the same deployment works both at
+// http://device:3010/ and at https://host/qbik/. Set QB_COOKIE_PATH=/qbik
+// only when the app is never used at the root.
+const cookiePath = normalizeCookiePath(process.env.QB_COOKIE_PATH);
 const dataDir =
   process.env.QB_DATA_DIR ?? (isProduction && existsSync("/srv") ? "/srv/qbik-data" : join(process.cwd(), "data"));
 const db = new QbikDb(join(dataDir, "qbik.db"));
@@ -46,7 +57,7 @@ const app = createApp({
   db,
   serveClient,
   clientDir,
-  cookiePath: basePath || "/",
+  cookiePath,
   scriptHashes: serveClient ? findInlineBaseScriptHashes(join(clientDir, "index.html")) : [],
 });
 
@@ -75,7 +86,8 @@ const server = serve(
   },
   (info) => {
     console.log(`Qbik listening on http://0.0.0.0:${info.port}`);
-    if (basePath) console.log(`Base path: ${basePath}`);
+    if (basePath) console.log(`Accepting base path: ${basePath}`);
+    console.log(`Cookie path: ${cookiePath}`);
     console.log(`Database: ${join(dataDir, "qbik.db")}`);
   },
 );
