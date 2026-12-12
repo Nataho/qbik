@@ -1,4 +1,5 @@
 export const APP_ROUTE_SEGMENTS = new Set([
+  "blind",
   "find",
   "history",
   "account",

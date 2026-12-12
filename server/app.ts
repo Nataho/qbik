@@ -24,14 +24,25 @@ import { ScrambleService } from "./scramble";
 import {
   applyScramble,
   faceletsToFaceletString,
+  FACE_KEYS,
   normalizeScramble,
   validateFaceletString,
 } from "../shared/cube";
-import type { AuthResponseDto, BootstrapDto, Penalty, ScrambleDto } from "../shared/types";
+import {
+  evaluateBld,
+  validateBldSettings,
+  type BldEdgeRead,
+  type BldMode,
+  type BldSettings,
+} from "../shared/bld";
+import type { AuthResponseDto, BootstrapDto, FaceName, Penalty, ScrambleDto } from "../shared/types";
 
 const COOKIE_NAME = "qbik_session";
 const SESSION_COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
 const PENALTIES = new Set<Penalty>(["none", "plus2", "dnf"]);
+const BLD_MODES = new Set<BldMode>(["full", "edges", "corners"]);
+const BLD_EDGE_READS = new Set<BldEdgeRead>(["top", "side"]);
+const FACE_NAMES = new Set<FaceName>(FACE_KEYS);
 
 type AppBindings = {
   Variables: {
@@ -122,6 +133,54 @@ function validateScramble(value: unknown): string {
     throw new ApiError(400, "That scramble is not valid.");
   }
   return scramble;
+}
+
+function parseBldSettings(
+  body: Record<string, unknown> | null,
+  current: BldSettings,
+): BldSettings {
+  const next: BldSettings = { ...current };
+
+  if (body?.front !== undefined) {
+    if (typeof body.front !== "string" || !FACE_NAMES.has(body.front as FaceName)) {
+      throw new ApiError(400, "Choose a valid front colour.");
+    }
+    next.front = body.front as FaceName;
+  }
+  if (body?.top !== undefined) {
+    if (typeof body.top !== "string" || !FACE_NAMES.has(body.top as FaceName)) {
+      throw new ApiError(400, "Choose a valid top colour.");
+    }
+    next.top = body.top as FaceName;
+  }
+  if (body?.edgeRead !== undefined) {
+    if (typeof body.edgeRead !== "string" || !BLD_EDGE_READS.has(body.edgeRead as BldEdgeRead)) {
+      throw new ApiError(400, "Edge reading must be top or side.");
+    }
+    next.edgeRead = body.edgeRead as BldEdgeRead;
+  }
+  if (body?.parityEnabled !== undefined) {
+    if (typeof body.parityEnabled !== "boolean") {
+      throw new ApiError(400, "Parity setting must be on or off.");
+    }
+    next.parityEnabled = body.parityEnabled;
+  }
+  if (body?.edgeLabels !== undefined) {
+    if (typeof body.edgeLabels !== "string") {
+      throw new ApiError(400, "Edge labels must be text.");
+    }
+    next.edgeLabels = body.edgeLabels.trim().toUpperCase();
+  }
+  if (body?.cornerLabels !== undefined) {
+    if (typeof body.cornerLabels !== "string") {
+      throw new ApiError(400, "Corner labels must be text.");
+    }
+    next.cornerLabels = body.cornerLabels.trim().toUpperCase();
+  }
+
+  const error = validateBldSettings(next);
+  if (error) throw new ApiError(400, error);
+  return next;
 }
 
 export function createApp(options: CreateAppOptions): Hono<AppEnv> {
@@ -448,6 +507,58 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
     const deleted = db.deleteExample(c.req.param("id"), account.id);
     if (!deleted) throw new ApiError(404, "Example not found.");
     return c.json({ ok: true });
+  });
+
+  app.get("/api/blind/settings", (c) => {
+    const account = requireAccount(c);
+    return c.json({ settings: db.getBldSettings(account.id) });
+  });
+
+  app.put("/api/blind/settings", async (c) => {
+    const account = requireAccount(c);
+    const body = await readJson(c);
+    const current = db.getBldSettings(account.id);
+    const settings = parseBldSettings(body, current);
+    return c.json({ settings: db.saveBldSettings(account.id, settings, clock()) });
+  });
+
+  app.post("/api/blind/evaluate", async (c) => {
+    const account = requireAccount(c);
+    const body = await readJson(c);
+    const scramble = validateScramble(body?.scramble);
+    const normalized = normalizeScramble(scramble);
+    if (normalized === null) {
+      throw new ApiError(400, "The scramble can only contain face turns: U, D, L, R, F, B.");
+    }
+    if (!normalized) throw new ApiError(400, "Scramble is required.");
+
+    const mode = body?.mode;
+    if (typeof mode !== "string" || !BLD_MODES.has(mode as BldMode)) {
+      throw new ApiError(400, "Choose full solve, edges, or corners.");
+    }
+    const edgeInput = typeof body?.edgeInput === "string" ? body.edgeInput : "";
+    const cornerInput = typeof body?.cornerInput === "string" ? body.cornerInput : "";
+    if (edgeInput.length > 500 || cornerInput.length > 500) {
+      throw new ApiError(400, "That memo is too long.");
+    }
+
+    const settings = db.getBldSettings(account.id);
+    try {
+      const evaluation = evaluateBld({
+        scramble: normalized,
+        settings,
+        mode: mode as BldMode,
+        edgeInput,
+        cornerInput,
+        parityPressed: body?.parityPressed === true,
+      });
+      return c.json({ evaluation });
+    } catch (error) {
+      throw new ApiError(
+        400,
+        error instanceof Error ? error.message : "That solution could not be checked.",
+      );
+    }
   });
 
   app.all("/api/*", (c) => c.json({ error: "Not found." }, 404));

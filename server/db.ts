@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type {
   CurrentSessionDto,
+  FaceName,
   MeDto,
   Penalty,
   SavedExampleDto,
@@ -10,6 +11,11 @@ import type {
   SolveDto,
 } from "../shared/types";
 import { faceletStringToFacelets } from "../shared/cube";
+import {
+  DEFAULT_BLD_SETTINGS,
+  type BldEdgeRead,
+  type BldSettings,
+} from "../shared/bld";
 
 export const GUEST_TTL_MS = 4 * 60 * 60 * 1000;
 export const USER_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -77,6 +83,17 @@ interface CountRow {
   count: number;
 }
 
+interface BldSettingsRow {
+  account_id: string;
+  front: string;
+  top: string;
+  edge_read: string;
+  parity_enabled: number;
+  edge_labels: string;
+  corner_labels: string;
+  updated_at: number;
+}
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS accounts (
   id TEXT PRIMARY KEY,
@@ -141,6 +158,17 @@ CREATE TABLE IF NOT EXISTS saved_examples (
 
 CREATE INDEX IF NOT EXISTS idx_saved_examples_account
   ON saved_examples(account_id, created_at);
+
+CREATE TABLE IF NOT EXISTS bld_settings (
+  account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  front TEXT NOT NULL,
+  top TEXT NOT NULL,
+  edge_read TEXT NOT NULL CHECK (edge_read IN ('top', 'side')),
+  parity_enabled INTEGER NOT NULL,
+  edge_labels TEXT NOT NULL,
+  corner_labels TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 `;
 
 function toSolveDto(row: SolveRow): SolveDto {
@@ -527,6 +555,51 @@ export class QbikDb {
       .prepare("DELETE FROM saved_examples WHERE id = ? AND account_id = ?")
       .run(id, accountId);
     return Number(result.changes) === 1;
+  }
+
+  // --- blindfolded settings ----------------------------------------------------
+
+  getBldSettings(accountId: string): BldSettings {
+    const row = this.db
+      .prepare("SELECT * FROM bld_settings WHERE account_id = ?")
+      .get(accountId) as BldSettingsRow | undefined;
+    if (!row) return { ...DEFAULT_BLD_SETTINGS };
+    return {
+      front: row.front as FaceName,
+      top: row.top as FaceName,
+      edgeRead: row.edge_read as BldEdgeRead,
+      parityEnabled: row.parity_enabled === 1,
+      edgeLabels: row.edge_labels,
+      cornerLabels: row.corner_labels,
+    };
+  }
+
+  saveBldSettings(accountId: string, settings: BldSettings, now: number): BldSettings {
+    this.db
+      .prepare(
+        `INSERT INTO bld_settings
+          (account_id, front, top, edge_read, parity_enabled, edge_labels, corner_labels, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(account_id) DO UPDATE SET
+           front = excluded.front,
+           top = excluded.top,
+           edge_read = excluded.edge_read,
+           parity_enabled = excluded.parity_enabled,
+           edge_labels = excluded.edge_labels,
+           corner_labels = excluded.corner_labels,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        accountId,
+        settings.front,
+        settings.top,
+        settings.edgeRead,
+        settings.parityEnabled ? 1 : 0,
+        settings.edgeLabels,
+        settings.cornerLabels,
+        now,
+      );
+    return this.getBldSettings(accountId);
   }
 
   deleteExpiredData(now: number): void {

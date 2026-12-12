@@ -1,7 +1,7 @@
 import type { Facelets, FaceName } from "./types";
 
-type Axis = "x" | "y" | "z";
-type Vec3 = { x: number; y: number; z: number };
+export type Axis = "x" | "y" | "z";
+export type Vec3 = { x: number; y: number; z: number };
 
 interface Sticker {
   position: Vec3;
@@ -9,7 +9,7 @@ interface Sticker {
   color: FaceName;
 }
 
-const FACE_NORMALS: Record<FaceName, Vec3> = {
+export const FACE_NORMALS: Record<FaceName, Vec3> = {
   U: { x: 0, y: 1, z: 0 },
   D: { x: 0, y: -1, z: 0 },
   R: { x: 1, y: 0, z: 0 },
@@ -18,7 +18,7 @@ const FACE_NORMALS: Record<FaceName, Vec3> = {
   B: { x: 0, y: 0, z: -1 },
 };
 
-const FACE_KEYS: FaceName[] = ["U", "R", "F", "D", "L", "B"];
+export const FACE_KEYS: FaceName[] = ["U", "R", "F", "D", "L", "B"];
 
 export const FACELET_FACE_ORDER = ["U", "R", "F", "D", "L", "B"] as const;
 export const SOLVED_FACELET_STRING =
@@ -63,7 +63,7 @@ function buildSolvedStickers(): Sticker[] {
   return stickers;
 }
 
-function rotateVector(vector: Vec3, axis: Axis, quarterTurns: number): Vec3 {
+export function rotateVector(vector: Vec3, axis: Axis, quarterTurns: number): Vec3 {
   let { x, y, z } = vector;
   const turns = ((quarterTurns % 4) + 4) % 4;
   for (let i = 0; i < turns; i += 1) {
@@ -92,7 +92,9 @@ function parseMove(move: string): { definition: MoveDefinition; turns: number } 
   return { definition, turns: quarterTurns };
 }
 
-function projectSticker(sticker: Sticker): { face: FaceName; row: number; col: number } | null {
+export function projectSticker(
+  sticker: Pick<Sticker, "position" | "normal">,
+): { face: FaceName; row: number; col: number } | null {
   const { normal, position } = sticker;
   for (const face of FACE_KEYS) {
     const target = FACE_NORMALS[face];

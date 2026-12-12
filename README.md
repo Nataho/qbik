@@ -19,6 +19,7 @@ Built for [Homedroid](https://github.com/sudiptacmd/homedroid): one Node process
 - Guest solves transfer to a new account, or import into an existing account
 - Session history page, ready for the later 3D replay work
 - **Find a scramble** page: draw or paste a cube state, get a near-optimal solution and a scramble that recreates it
+- **Old Pochmann trainer** page: check edge and corner memos against a scramble, with a labelled net and letter-by-letter feedback
 - Saved example scrambles with names, private to each account
 - SQLite storage, UTC timestamps, and no external services
 
@@ -85,6 +86,27 @@ The solver runs in a browser Web Worker using Kociemba's two-phase algorithm. It
 A cube state does not uniquely determine the original scramble. The generated scramble is an equivalent way to reach the same state, not a recovery of the original path.
 
 Solved states can be saved as named examples. They are private to the account (or guest), stored server-side, and can be loaded back into the schematic, copied, or deleted.
+
+## Old Pochmann trainer
+
+The Blind page is a practice checker, not a timer. Choose an official scramble or a saved Find example, then type the targets you would memorise. The labelled net shows the sticker letters in their scrambled positions, so the letter highlighted at the buffer is the next target. Qbik applies the Old Pochmann shots to the scramble and checks the result:
+
+- **Full solve** checks the edges, the parity button, and the corners.
+- **Edges** checks only the edges. **Corners** checks only the corners and ignores parity.
+- Each letter is one shot. Spaces and line breaks are only grouping, so `GR DW IN` means six targets.
+- Any target order or cycle break that actually solves the selected pieces passes. Qbik is not comparing against one mandatory memo.
+- On a miss, Qbik shows one valid memo and marks the first difference from it.
+
+Edges use the UR buffer and T-perm. Corners use the ULB buffer and the modified Y-perm. Flipped edges and twisted corners are handled by the extra targets those cases require.
+
+Each account has its own defaults and can change:
+
+- Front and top colours (default green front, white top; same or opposite colours are rejected)
+- Edge buffer reading: the top sticker or the side sticker
+- Whether the parity button appears in full solve. When it is disabled, full-solve checks account for parity automatically.
+- The 24 edge and 24 corner sticker labels. A–X is the default, and every label can be edited. Editing is optional; the default scheme works immediately.
+
+Blindfold settings are stored per account or guest. No solve times or history are recorded by this page.
 
 ## Deploy on Homedroid
 

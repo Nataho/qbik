@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "./app";
 import { QbikDb } from "./db";
 import { applyScramble, faceletsToFaceletString } from "../shared/cube";
+import type { BldEvaluation, BldSettings } from "../shared/bld";
 import type { ScrambleDto } from "../shared/types";
 
 const fakeScramble: ScrambleDto = {
@@ -302,5 +303,154 @@ describe("Qbik API", () => {
       cookie: secondCookie,
     });
     expect(stolen.status).toBe(404);
+  });
+
+  it("stores blindfold settings per account and verifies a matching memo", async () => {
+    const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
+    const cookie = cookieFrom(guest);
+
+    const defaults = await jsonRequest(app, "/api/blind/settings", { cookie });
+    expect(defaults.status).toBe(200);
+    const defaultsBody = (await defaults.json()) as { settings: BldSettings };
+    expect(defaultsBody.settings).toEqual({
+      front: "F",
+      top: "U",
+      edgeRead: "top",
+      parityEnabled: true,
+      edgeLabels: "ABCDEFGHIJKLMNOPQRSTUVWX",
+      cornerLabels: "ABCDEFGHIJKLMNOPQRSTUVWX",
+    });
+
+    const saved = await jsonRequest(app, "/api/blind/settings", {
+      method: "PUT",
+      cookie,
+      body: JSON.stringify({
+        front: "R",
+        top: "U",
+        edgeRead: "side",
+        parityEnabled: false,
+        edgeLabels: "ZYXWVUTSRQPONMLKJIHGFEDC",
+        cornerLabels: "CDEFGHIJKLMNOPQRSTUVWXYZ",
+      }),
+    });
+    expect(saved.status).toBe(200);
+    const savedBody = (await saved.json()) as { settings: BldSettings };
+    expect(savedBody.settings).toMatchObject({
+      front: "R",
+      top: "U",
+      edgeRead: "side",
+      parityEnabled: false,
+      edgeLabels: "ZYXWVUTSRQPONMLKJIHGFEDC",
+      cornerLabels: "CDEFGHIJKLMNOPQRSTUVWXYZ",
+    });
+
+    const scramble = "R U R' U' F2 D B' L2";
+    const empty = await jsonRequest(app, "/api/blind/evaluate", {
+      method: "POST",
+      cookie,
+      body: JSON.stringify({
+        scramble,
+        mode: "full",
+        edgeInput: "",
+        cornerInput: "",
+        parityPressed: false,
+      }),
+    });
+    expect(empty.status).toBe(200);
+    const emptyBody = (await empty.json()) as { evaluation: BldEvaluation };
+    expect(emptyBody.evaluation.pass).toBe(false);
+    expect(emptyBody.evaluation.edge.reference.length).toBeGreaterThan(0);
+
+    const checked = await jsonRequest(app, "/api/blind/evaluate", {
+      method: "POST",
+      cookie,
+      body: JSON.stringify({
+        scramble,
+        mode: "full",
+        edgeInput: emptyBody.evaluation.edge.reference.join(""),
+        cornerInput: emptyBody.evaluation.corner.reference.join(""),
+        parityPressed: false,
+      }),
+    });
+    expect(checked.status).toBe(200);
+    const checkedBody = (await checked.json()) as { evaluation: BldEvaluation };
+    expect(checkedBody.evaluation.pass).toBe(true);
+    expect(checkedBody.evaluation.parity.enabled).toBe(false);
+
+    const reloaded = await jsonRequest(app, "/api/blind/settings", { cookie });
+    expect(((await reloaded.json()) as { settings: BldSettings }).settings.edgeRead).toBe("side");
+  });
+
+  it("rejects invalid blind settings and keeps accounts separate", async () => {
+    const first = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
+    const firstCookie = cookieFrom(first);
+
+    const opposite = await jsonRequest(app, "/api/blind/settings", {
+      method: "PUT",
+      cookie: firstCookie,
+      body: JSON.stringify({ front: "F", top: "B" }),
+    });
+    expect(opposite.status).toBe(400);
+
+    const same = await jsonRequest(app, "/api/blind/settings", {
+      method: "PUT",
+      cookie: firstCookie,
+      body: JSON.stringify({ front: "F", top: "F" }),
+    });
+    expect(same.status).toBe(400);
+
+    const duplicateLabels = await jsonRequest(app, "/api/blind/settings", {
+      method: "PUT",
+      cookie: firstCookie,
+      body: JSON.stringify({ edgeLabels: "A".repeat(24) }),
+    });
+    expect(duplicateLabels.status).toBe(400);
+
+    const badRead = await jsonRequest(app, "/api/blind/settings", {
+      method: "PUT",
+      cookie: firstCookie,
+      body: JSON.stringify({ edgeRead: "middle" }),
+    });
+    expect(badRead.status).toBe(400);
+
+    const badFace = await jsonRequest(app, "/api/blind/settings", {
+      method: "PUT",
+      cookie: firstCookie,
+      body: JSON.stringify({ front: "X" }),
+    });
+    expect(badFace.status).toBe(400);
+
+    const valid = await jsonRequest(app, "/api/blind/settings", {
+      method: "PUT",
+      cookie: firstCookie,
+      body: JSON.stringify({ front: "R", top: "U", edgeRead: "side" }),
+    });
+    expect(valid.status).toBe(200);
+
+    const second = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
+    const secondCookie = cookieFrom(second);
+    const secondSettings = await jsonRequest(app, "/api/blind/settings", { cookie: secondCookie });
+    expect(((await secondSettings.json()) as { settings: BldSettings }).settings).toMatchObject({
+      front: "F",
+      top: "U",
+      edgeRead: "top",
+    });
+  });
+
+  it("requires an account for blind settings and evaluation", async () => {
+    const settings = await jsonRequest(app, "/api/blind/settings");
+    expect(settings.status).toBe(401);
+
+    const evaluation = await jsonRequest(app, "/api/blind/evaluate", {
+      method: "POST",
+      body: JSON.stringify({
+        scramble: "R U",
+        mode: "full",
+        edgeInput: "",
+        cornerInput: "",
+        parityPressed: false,
+      }),
+    });
+    expect(evaluation.status).toBe(401);
   });
 });

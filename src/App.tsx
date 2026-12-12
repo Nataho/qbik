@@ -5,6 +5,7 @@ import { Spinner } from "./components/icons";
 import { ToastProvider } from "./components/ToastProvider";
 import { getRouterBasename } from "./lib/basePath";
 import { AccountPage } from "./pages/AccountPage";
+import { BlindPage } from "./pages/BlindPage";
 import { FindPage } from "./pages/FindPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -20,9 +21,11 @@ function Shell() {
       ? "history"
       : location.pathname === "/find"
         ? "find"
-        : location.pathname === "/"
-          ? "speed"
-          : "account";
+        : location.pathname === "/blind"
+          ? "blind"
+          : location.pathname === "/"
+            ? "speed"
+            : "account";
 
   if (!ready) {
     return (
@@ -55,6 +58,7 @@ function Shell() {
       <main className="app-main">
         <Routes>
           <Route path="/" element={<SpeedPage />} />
+          <Route path="/blind" element={<BlindPage />} />
           <Route path="/find" element={<FindPage />} />
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/account" element={<AccountPage />} />

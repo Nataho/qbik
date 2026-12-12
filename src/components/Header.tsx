@@ -4,6 +4,7 @@ import { CubeMark } from "./icons";
 
 const NAV_ITEMS = [
   { to: "/", label: "Speed", accent: "green", end: true },
+  { to: "/blind", label: "Blind", accent: "red", end: false },
   { to: "/find", label: "Find", accent: "yellow", end: false },
   { to: "/history", label: "History", accent: "blue", end: false },
   { to: "/account", label: "Account", accent: "orange", end: false },

@@ -10,6 +10,7 @@ import type {
   SolveDto,
 } from "../shared/types";
 import { getBasePath } from "./lib/basePath";
+import type { BldEvaluation, BldMode, BldSettings } from "../shared/bld";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -134,6 +135,30 @@ export const api = {
   deleteExample(id: string): Promise<{ ok: true }> {
     return request(`/api/examples/${encodeURIComponent(id)}`, {
       method: "DELETE",
+    });
+  },
+
+  bldSettings(): Promise<{ settings: BldSettings }> {
+    return request("/api/blind/settings");
+  },
+
+  saveBldSettings(settings: BldSettings): Promise<{ settings: BldSettings }> {
+    return request("/api/blind/settings", {
+      method: "PUT",
+      body: JSON.stringify(settings),
+    });
+  },
+
+  evaluateBld(input: {
+    scramble: string;
+    mode: BldMode;
+    edgeInput: string;
+    cornerInput: string;
+    parityPressed: boolean;
+  }): Promise<{ evaluation: BldEvaluation }> {
+    return request("/api/blind/evaluate", {
+      method: "POST",
+      body: JSON.stringify(input),
     });
   },
 };
