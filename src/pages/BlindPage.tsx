@@ -78,14 +78,18 @@ function SideFeedback({ side, result, mode }: SideFeedbackProps) {
   if (!active) return null;
 
   const title = side === "edge" ? "Edges" : "Corners";
-  const badIndex =
-    result.invalidIndex ??
-    result.mismatchIndex ??
-    (result.letters.length < result.reference.length ? result.letters.length : 0);
-  const prefixOnly =
-    !result.pass && badIndex >= result.letters.length && result.letters.length < result.reference.length;
-  const hasExtra =
-    !result.pass && result.letters.length > result.reference.length && badIndex >= result.reference.length;
+  const badIndex = result.invalidIndex ?? result.mismatchIndex ?? result.letters.length;
+  const nextTarget = result.continuation[0] ?? null;
+  const note =
+    result.errorKind === "invalid"
+      ? `Target ${badIndex + 1} is not a legal ${side} target.${nextTarget ? ` Next target: ${nextTarget}.` : ""}`
+      : result.errorKind === "extra"
+        ? "This set is already solved; the extra targets are unnecessary."
+        : result.errorKind === "incomplete"
+          ? `The memo stops here.${nextTarget ? ` Next target: ${nextTarget}.` : ""}`
+          : result.errorKind === "break"
+            ? `The buffer cycle is complete. Break into an unsolved piece.${nextTarget ? ` One valid continuation starts with ${nextTarget}.` : ""}`
+            : `The first difference is at target ${badIndex + 1}.${nextTarget ? ` Next target: ${nextTarget}.` : ""}`;
 
   return (
     <div className={`bld-side${result.pass ? " is-pass" : " is-fail"}`}>
@@ -129,17 +133,17 @@ function SideFeedback({ side, result, mode }: SideFeedbackProps) {
         <>
           <div className="bld-reference">
             <div className="bld-reference-head">
-              <span>One valid memo</span>
-              <span>{result.reference.length} targets</span>
+              <span>Expected continuation</span>
+              <span>{result.continuation.length} targets</span>
             </div>
             <div className="bld-letter-strip bld-letter-strip--reference">
-              {result.reference.length === 0 ? (
+              {result.continuation.length === 0 ? (
                 <span className="bld-letter-empty">Already solved</span>
               ) : (
-                result.reference.map((letter, index) => (
+                result.continuation.map((letter, index) => (
                   <span
-                    key={`ref-${letter}-${index}`}
-                    className={`bld-letter${index >= badIndex ? " is-expected" : " is-good"}`}
+                    key={`next-${letter}-${index}`}
+                    className={`bld-letter is-expected${index === 0 ? " is-next" : ""}`}
                   >
                     {letter}
                   </span>
@@ -147,15 +151,7 @@ function SideFeedback({ side, result, mode }: SideFeedbackProps) {
               )}
             </div>
           </div>
-          <p className="bld-side-note bld-side-note--error">
-            {result.invalidIndex !== null
-              ? `Target ${result.invalidIndex + 1} is not a legal ${side} target.`
-              : hasExtra
-                ? "There are extra targets at the end of the memo."
-                : prefixOnly
-                  ? "The memo stops before this set is solved."
-                  : `The first difference is at target ${badIndex + 1}.`}
-          </p>
+          <p className="bld-side-note bld-side-note--error">{note}</p>
         </>
       )}
     </div>
@@ -241,10 +237,15 @@ function ResultPanel({ evaluation, settings }: ResultPanelProps) {
         <p className="bld-result-note">
           Nothing was recorded. Change the scramble or memo to keep practising.
         </p>
+      ) : evaluation.edge.errorKind || evaluation.corner.errorKind ? (
+        <p className="bld-result-note">
+          Red marks the first target that breaks this memo. Amber, when shown, gives the next
+          targets from your valid prefix. Any other order that actually solves the{" "}
+          {modeTarget(evaluation.mode)} also passes.
+        </p>
       ) : (
         <p className="bld-result-note">
-          Red marks the first target that breaks this memo. Amber shows one valid continuation. Any
-          other order that actually solves the {modeTarget(evaluation.mode)} also passes.
+          The edge and corner memos are complete. Check the parity step above.
         </p>
       )}
     </div>
@@ -884,7 +885,7 @@ export function BlindPage() {
               <li>Each letter is one shot. Spaces, line breaks, and grouping do not change the sequence.</li>
               <li>Flipped edges and twisted corners appear as the usual extra targets.</li>
               <li>Full solve checks edges, the parity button, and corners. Edges and Corners modes check only that set.</li>
-              <li>Any valid target order or cycle break passes. On a miss, red shows the first difference from one valid memo.</li>
+              <li>Any valid target order or cycle break passes. On a miss, red shows the first target that leaves your valid prefix, and amber shows the next targets from that prefix.</li>
             </ul>
           </section>
         </aside>

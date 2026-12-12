@@ -95,7 +95,7 @@ The Blind page is a practice checker, not a timer. Choose an official scramble o
 - **Edges** checks only the edges. **Corners** checks only the corners and ignores parity.
 - Each letter is one shot. Spaces and line breaks are only grouping, so `GR DW IN` means six targets.
 - Any target order or cycle break that actually solves the selected pieces passes. Qbik is not comparing against one mandatory memo.
-- On a miss, Qbik shows one valid memo and marks the first difference from it.
+- On a miss, Qbik marks the first target that leaves your valid prefix and shows the next targets from that prefix.
 
 Edges use the UR buffer and T-perm. Corners use the ULB buffer and the modified Y-perm. Flipped edges and twisted corners are handled by the extra targets those cases require.
 

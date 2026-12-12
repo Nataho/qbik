@@ -43,13 +43,19 @@ export interface BldReference {
   labels: string[];
 }
 
+export type BldErrorKind = "invalid" | "wrong-target" | "break" | "extra" | "incomplete";
+
 export interface BldSideResult {
   input: string;
   letters: string[];
+  /** One full valid memo from the original scramble, kept for parity and tests. */
   reference: string[];
+  /** The expected next targets after the user's valid prefix. */
+  continuation: string[];
   pass: boolean;
   mismatchIndex: number | null;
   invalidIndex: number | null;
+  errorKind: BldErrorKind | null;
 }
 
 export interface BldEvaluation {
@@ -620,30 +626,112 @@ function makeInitialState(scramble: string, settings: BldSettings): BldState {
   return state;
 }
 
-function sideResult(
+interface PrefixValidation {
+  state: BldState;
+  errorIndex: number | null;
+  invalidIndex: number | null;
+  errorKind: BldErrorKind | null;
+}
+
+function validatePrefix(
+  state: BldState,
+  type: BldPieceType,
+  edgeRead: BldEdgeRead,
+  scheme: Scheme,
+  letters: string[],
+): PrefixValidation {
+  const start = startFacelet(type, edgeRead);
+  const buffer = bufferPositions(type);
+
+  for (let index = 0; index < letters.length; index += 1) {
+    if (state.isSolved(type)) {
+      return { state, errorIndex: index, invalidIndex: null, errorKind: "extra" };
+    }
+
+    const target = scheme.byLetter.get(letters[index]!);
+    if (!target || isBufferPosition(target, type)) {
+      return { state, errorIndex: index, invalidIndex: index, errorKind: "invalid" };
+    }
+
+    const home = state.homeOf(start);
+    const bufferHome = buffer.some((position) => sameFacelet(position, home));
+    if (bufferHome) {
+      if (sameFacelet(target, state.homeOf(target))) {
+        return { state, errorIndex: index, invalidIndex: null, errorKind: "break" };
+      }
+    } else if (!sameFacelet(target, home)) {
+      return { state, errorIndex: index, invalidIndex: null, errorKind: "wrong-target" };
+    }
+
+    applyTarget(state, type, target, edgeRead);
+  }
+
+  if (state.isSolved(type)) {
+    return { state, errorIndex: null, invalidIndex: null, errorKind: null };
+  }
+  const home = state.homeOf(start);
+  const bufferHome = buffer.some((position) => sameFacelet(position, home));
+  return {
+    state,
+    errorIndex: letters.length,
+    invalidIndex: null,
+    errorKind: bufferHome ? "break" : "incomplete",
+  };
+}
+
+function feedbackSide(
   input: string,
   letters: string[],
+  initial: BldState,
+  type: BldPieceType,
+  edgeRead: BldEdgeRead,
+  scheme: Scheme,
+  accepted: boolean,
   reference: string[],
-  pass: boolean,
-  invalidIndex: number | null,
 ): BldSideResult {
-  let mismatchIndex: number | null = null;
-  if (!pass) {
-    const length = Math.max(letters.length, reference.length);
-    for (let index = 0; index < length; index += 1) {
-      if (letters[index] !== reference[index]) {
-        mismatchIndex = index;
-        break;
-      }
-    }
+  if (accepted) {
+    return {
+      input,
+      letters,
+      reference,
+      continuation: [],
+      pass: true,
+      mismatchIndex: null,
+      invalidIndex: null,
+      errorKind: null,
+    };
   }
+
+  const validation = validatePrefix(initial.clone(), type, edgeRead, scheme, letters);
+  if (validation.errorKind === null) {
+    return {
+      input,
+      letters,
+      reference,
+      continuation: [],
+      pass: true,
+      mismatchIndex: null,
+      invalidIndex: null,
+      errorKind: null,
+    };
+  }
+
+  const continuation = generateReference(
+    validation.state.clone(),
+    type,
+    edgeRead,
+    scheme,
+  ).labels;
+
   return {
     input,
     letters,
     reference,
-    pass,
-    mismatchIndex,
-    invalidIndex,
+    continuation,
+    pass: false,
+    mismatchIndex: validation.errorIndex ?? letters.length,
+    invalidIndex: validation.invalidIndex,
+    errorKind: validation.errorKind,
   };
 }
 
@@ -755,19 +843,25 @@ export function evaluateBld(input: {
   return {
     pass,
     mode: input.mode,
-    edge: sideResult(
+    edge: feedbackSide(
       input.edgeInput,
       edgeLetters,
+      initial,
+      "edge",
+      input.settings.edgeRead,
+      edgeScheme,
+      edgePass,
       edgeReference.labels,
-      edgePass && (input.mode !== "edges" || pass),
-      edgeInvalidIndex,
     ),
-    corner: sideResult(
+    corner: feedbackSide(
       input.cornerInput,
       cornerLetters,
+      initial,
+      "corner",
+      "top",
+      cornerScheme,
+      cornerPass,
       cornerReference.labels,
-      cornerPass && (input.mode !== "corners" || pass),
-      cornerInvalidIndex,
     ),
     parity: {
       enabled: input.mode === "full" && input.settings.parityEnabled,

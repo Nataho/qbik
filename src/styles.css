@@ -3177,6 +3177,10 @@ p {
   color: #ffe06a;
 }
 
+.bld-letter.is-next {
+  box-shadow: 0 0 0 2px rgba(255, 213, 0, 0.16);
+}
+
 .bld-letter-empty {
   color: var(--dim);
   font-size: 9px;

@@ -143,6 +143,23 @@ describe("Old Pochmann evaluation", () => {
     expect(right.parity.pass).toBe(true);
   });
 
+  it("keeps the side memos as solved when only parity is wrong", () => {
+    const scramble = "D2 L2 B R' U F2 D' L U2 B2";
+    const empty = reference(scramble);
+    const result = evaluateBld({
+      scramble,
+      settings: DEFAULT_BLD_SETTINGS,
+      mode: "full",
+      edgeInput: empty.edge.reference.join(""),
+      cornerInput: empty.corner.reference.join(""),
+      parityPressed: !empty.parity.expected,
+    });
+    expect(result.pass).toBe(false);
+    expect(result.edge.pass).toBe(true);
+    expect(result.corner.pass).toBe(true);
+    expect(result.parity.pass).toBe(false);
+  });
+
   it("accounts for parity without grading it when the button is disabled", () => {
     const scramble = "D2 L2 B R' U F2 D' L U2 B2";
     const settings: BldSettings = { ...DEFAULT_BLD_SETTINGS, parityEnabled: false };
@@ -300,9 +317,69 @@ describe("Old Pochmann evaluation", () => {
     expect(result.pass).toBe(true);
   });
 
-  it("rejects a buffer letter even when that set is already solved", () => {
+  it("reports the missing next target from the user's own prefix", () => {
+    const scramble = "F2 B R2 U' L2 U2 B' L' F2 U' B2 U L2 U R2 F2 L2 U' L2 F";
+    const settings = DEFAULT_BLD_SETTINGS;
+
+    const complete = evaluateBld({
+      scramble,
+      settings,
+      mode: "edges",
+      edgeInput: "VPQDCKERSGHTN",
+      cornerInput: "",
+      parityPressed: false,
+    });
+    expect(complete.pass).toBe(true);
+
+    const partial = evaluateBld({
+      scramble,
+      settings,
+      mode: "edges",
+      edgeInput: "VPQDCKERSGHT",
+      cornerInput: "",
+      parityPressed: false,
+    });
+    expect(partial.pass).toBe(false);
+    expect(partial.edge.errorKind).toBe("incomplete");
+    expect(partial.edge.mismatchIndex).toBe(12);
+    expect(partial.edge.continuation).toEqual(["N"]);
+  });
+
+  it("judges a wrong target from the user's prefix, not a fixed memo", () => {
+    const scramble = "F2 B R2 U' L2 U2 B' L' F2 U' B2 U L2 U R2 F2 L2 U' L2 F";
     const result = evaluateBld({
-      scramble: "",
+      scramble,
+      settings: DEFAULT_BLD_SETTINGS,
+      mode: "edges",
+      edgeInput: "VPQDAKERSGHTN",
+      cornerInput: "",
+      parityPressed: false,
+    });
+    expect(result.pass).toBe(false);
+    expect(result.edge.errorKind).toBe("wrong-target");
+    expect(result.edge.mismatchIndex).toBe(4);
+    expect(result.edge.continuation[0]).toBe("C");
+  });
+
+  it("marks extra targets after the set is solved", () => {
+    const scramble = "F2 B R2 U' L2 U2 B' L' F2 U' B2 U L2 U R2 F2 L2 U' L2 F";
+    const result = evaluateBld({
+      scramble,
+      settings: DEFAULT_BLD_SETTINGS,
+      mode: "edges",
+      edgeInput: "VPQDCKERSGHTNA",
+      cornerInput: "",
+      parityPressed: false,
+    });
+    expect(result.pass).toBe(false);
+    expect(result.edge.errorKind).toBe("extra");
+    expect(result.edge.mismatchIndex).toBe(13);
+    expect(result.edge.continuation).toEqual([]);
+  });
+
+  it("rejects a buffer letter as a target", () => {
+    const result = evaluateBld({
+      scramble: "R U R' U'",
       settings: DEFAULT_BLD_SETTINGS,
       mode: "edges",
       edgeInput: "B",
@@ -311,6 +388,7 @@ describe("Old Pochmann evaluation", () => {
     });
     expect(result.pass).toBe(false);
     expect(result.edge.invalidIndex).toBe(0);
+    expect(result.edge.errorKind).toBe("invalid");
   });
 
   it("does not care about spaces or lowercase in the input", () => {
