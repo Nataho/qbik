@@ -89,7 +89,7 @@ Solved states can be saved as named examples. They are private to the account (o
 
 ## Old Pochmann trainer
 
-The Blind page is a practice checker, not a timer. Choose an official scramble or a saved Find example, then type the targets you would memorise. The labelled net shows the sticker letters in their scrambled positions, so the letter highlighted at the buffer is the next target. Qbik applies the Old Pochmann shots to the scramble and checks the result:
+The Blind page is a practice checker, not a timer. Choose an official scramble or a saved Find example, then type the targets you would memorise. The labelled net shows the letter scheme on the scrambled cube, with the buffer sticker highlighted. Qbik applies the Old Pochmann shots to the scramble and checks the result:
 
 - **Full solve** checks the edges, the parity button, and the corners.
 - **Edges** checks only the edges. **Corners** checks only the corners and ignores parity.

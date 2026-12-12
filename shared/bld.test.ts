@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  bldBoard,
   bldFaceletLabels,
   bldFacelets,
   DEFAULT_BLD_SETTINGS,
@@ -202,27 +201,65 @@ describe("Old Pochmann evaluation", () => {
     expect(result.pass).toBe(true);
   });
 
-  it("labels every current sticker with the letter that drives the memo", () => {
-    const edgeBufferKeys = new Set(["U12", "R01"]);
-    const cornerBufferKeys = new Set(["U00", "L00", "B02"]);
-    for (const scramble of SCRAMBLES) {
-      for (const edgeRead of ["top", "side"] as BldEdgeRead[]) {
-        const settings: BldSettings = { ...DEFAULT_BLD_SETTINGS, edgeRead };
-        const board = bldBoard(scramble, settings);
-        const labels = bldFaceletLabels(settings);
-        const empty = reference(scramble, settings);
-
-        const edgeStart = edgeRead === "top" ? "U12" : "R01";
-        const edgeHome = board.homes.get(edgeStart)!;
-        if (!edgeBufferKeys.has(edgeHome)) {
-          expect(labels.get(edgeHome)?.label).toBe(empty.edge.reference[0]);
-        }
-
-        const cornerHome = board.homes.get("U00")!;
-        if (!cornerBufferKeys.has(cornerHome)) {
-          expect(labels.get(cornerHome)?.label).toBe(empty.corner.reference[0]);
-        }
-      }
+  it("uses the standard A–X maps shown on the net as defaults", () => {
+    const labels = bldFaceletLabels(DEFAULT_BLD_SETTINGS);
+    const edges: Record<string, string> = {
+      U01: "A",
+      U12: "B",
+      U21: "C",
+      U10: "D",
+      L01: "E",
+      L12: "F",
+      L21: "G",
+      L10: "H",
+      F01: "I",
+      F12: "J",
+      F21: "K",
+      F10: "L",
+      R01: "M",
+      R12: "N",
+      R21: "O",
+      R10: "P",
+      B01: "Q",
+      B12: "R",
+      B21: "S",
+      B10: "T",
+      D01: "U",
+      D12: "V",
+      D21: "W",
+      D10: "X",
+    };
+    const corners: Record<string, string> = {
+      U00: "A",
+      U02: "B",
+      U22: "C",
+      U20: "D",
+      L00: "E",
+      L02: "F",
+      L22: "G",
+      L20: "H",
+      F00: "I",
+      F02: "J",
+      F22: "K",
+      F20: "L",
+      R00: "M",
+      R02: "N",
+      R22: "O",
+      R20: "P",
+      B00: "Q",
+      B02: "R",
+      B22: "S",
+      B20: "T",
+      D00: "U",
+      D02: "V",
+      D22: "W",
+      D20: "X",
+    };
+    for (const [key, label] of Object.entries(edges)) {
+      expect(labels.get(key)?.label, key).toBe(label);
+    }
+    for (const [key, label] of Object.entries(corners)) {
+      expect(labels.get(key)?.label, key).toBe(label);
     }
   });
 

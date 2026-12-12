@@ -8,12 +8,14 @@ import type { FaceName } from "../../shared/types";
 import { SCHEMATIC_FACE_ORDER } from "./schematic";
 
 const EDGE_POSITION_NAMES = ["top", "right", "bottom", "left"] as const;
+const EDGE_POSITION_SHORT = ["top", "right", "bottom", "left"] as const;
 const CORNER_POSITION_NAMES = [
   "top-left",
   "top-right",
   "bottom-right",
   "bottom-left",
 ] as const;
+const CORNER_POSITION_SHORT = ["TL", "TR", "BR", "BL"] as const;
 
 interface BldSchemeEditorProps {
   type: BldPieceType;
@@ -25,6 +27,7 @@ interface BldSchemeEditorProps {
 export function BldSchemeEditor({ type, labels, onChange, disabled = false }: BldSchemeEditorProps) {
   const positions = type === "edge" ? EDGE_DEFAULT_POSITIONS : CORNER_DEFAULT_POSITIONS;
   const names = type === "edge" ? EDGE_POSITION_NAMES : CORNER_POSITION_NAMES;
+  const shortNames = type === "edge" ? EDGE_POSITION_SHORT : CORNER_POSITION_SHORT;
   const padded = labels.padEnd(24, " ").slice(0, 24);
   const counts = new Map<string, number>();
   for (const char of padded) {
@@ -39,12 +42,20 @@ export function BldSchemeEditor({ type, labels, onChange, disabled = false }: Bl
 
   return (
     <div className={`bld-scheme bld-scheme--${type}`}>
+      <div className="bld-scheme-header">
+        <span className="bld-scheme-corner" />
+        {shortNames.map((name) => (
+          <span className="bld-scheme-pos" key={name}>
+            {name}
+          </span>
+        ))}
+      </div>
       {SCHEMATIC_FACE_ORDER.map((face: FaceName) => {
         const cells = positions
           .map((position, index) => ({ position, index }))
           .filter(({ position }) => position.face === face);
         return (
-          <div className="bld-scheme-column" key={face}>
+          <div className="bld-scheme-row" key={face}>
             <div className="bld-scheme-face">{face}</div>
             {cells.map(({ position, index }, cellIndex) => {
               const value = padded[index]!;

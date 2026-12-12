@@ -432,15 +432,6 @@ class BldState {
     return facelets;
   }
 
-  faceletHomes(): Map<string, string> {
-    const homes = new Map<string, string>();
-    for (const sticker of this.stickers) {
-      const projected = projectSticker({ position: sticker.current, normal: sticker.normal });
-      if (!projected) continue;
-      homes.set(faceletKey(projected), faceletKey(projectHome(sticker)));
-    }
-    return homes;
-  }
 }
 
 function rotateFaceMap(
@@ -657,6 +648,12 @@ function sideResult(
 }
 
 export function validateBldSettings(input: Partial<BldSettings>): string | null {
+  if (input.front && !OPPOSITE[input.front]) {
+    return "Choose a valid front colour.";
+  }
+  if (input.top && !OPPOSITE[input.top]) {
+    return "Choose a valid top colour.";
+  }
   if (input.front && input.top && input.front === input.top) {
     return "Front and top colours must be different.";
   }
@@ -779,16 +776,6 @@ export function evaluateBld(input: {
       pass: parityPass,
     },
   };
-}
-
-export interface BldBoard {
-  facelets: Facelets;
-  homes: Map<string, string>;
-}
-
-export function bldBoard(scramble: string, settings: BldSettings): BldBoard {
-  const state = makeInitialState(scramble, settings);
-  return { facelets: state.facelets(), homes: state.faceletHomes() };
 }
 
 export function bldFacelets(scramble: string, settings: BldSettings): Facelets {

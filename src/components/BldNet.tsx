@@ -23,11 +23,10 @@ const STICKER_INK: Record<string, string> = {
 
 interface BldNetProps {
   facelets: Facelets;
-  homes: Map<string, string>;
   settings: BldSettings;
 }
 
-export function BldNet({ facelets, homes, settings }: BldNetProps) {
+export function BldNet({ facelets, settings }: BldNetProps) {
   const labels = bldFaceletLabels(settings);
   const faces = Object.entries(SCHEMATIC_POSITIONS) as [FaceName, { col: number; row: number }][];
 
@@ -44,8 +43,8 @@ export function BldNet({ facelets, homes, settings }: BldNetProps) {
     faceletKey({ face: "L", row: 0, col: 0 }),
     faceletKey({ face: "B", row: 0, col: 2 }),
   ]);
-  const readEdgeLabel = labels.get(homes.get(readEdgeKey) ?? readEdgeKey)?.label ?? "";
-  const readCornerLabel = labels.get(homes.get(cornerReadKey) ?? cornerReadKey)?.label ?? "";
+  const readEdgeLabel = labels.get(readEdgeKey)?.label ?? "";
+  const readCornerLabel = labels.get(cornerReadKey)?.label ?? "";
 
   return (
     <div className="bld-net-wrap">
@@ -76,8 +75,7 @@ export function BldNet({ facelets, homes, settings }: BldNetProps) {
                 const row = Math.floor(index / 3);
                 const col = index % 3;
                 const key = `${face}${row}${col}`;
-                const homeKey = homes.get(key);
-                const label = (homeKey ? labels.get(homeKey) : undefined) ?? labels.get(key);
+                const label = labels.get(key);
                 const center = row === 1 && col === 1;
                 const isRead = key === readEdgeKey || key === cornerReadKey;
                 const isBuffer = isRead || key === otherEdgeKey || cornerOtherKeys.has(key);

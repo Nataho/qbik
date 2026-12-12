@@ -13,6 +13,7 @@ import type {
 import { faceletStringToFacelets } from "../shared/cube";
 import {
   DEFAULT_BLD_SETTINGS,
+  validateBldSettings,
   type BldEdgeRead,
   type BldSettings,
 } from "../shared/bld";
@@ -564,7 +565,7 @@ export class QbikDb {
       .prepare("SELECT * FROM bld_settings WHERE account_id = ?")
       .get(accountId) as BldSettingsRow | undefined;
     if (!row) return { ...DEFAULT_BLD_SETTINGS };
-    return {
+    const settings: BldSettings = {
       front: row.front as FaceName,
       top: row.top as FaceName,
       edgeRead: row.edge_read as BldEdgeRead,
@@ -572,6 +573,7 @@ export class QbikDb {
       edgeLabels: row.edge_labels,
       cornerLabels: row.corner_labels,
     };
+    return validateBldSettings(settings) ? { ...DEFAULT_BLD_SETTINGS } : settings;
   }
 
   saveBldSettings(accountId: string, settings: BldSettings, now: number): BldSettings {

@@ -8,8 +8,8 @@ import { useToast } from "../components/ToastProvider";
 import { ArrowRightIcon, Spinner } from "../components/icons";
 import { copyText } from "../lib/clipboard";
 import {
-  bldBoard,
   bldFaceletLabels,
+  bldFacelets,
   DEFAULT_BLD_LABELS,
   DEFAULT_BLD_SETTINGS,
   faceletKey,
@@ -286,18 +286,14 @@ export function BlindPage() {
     [settings, savedSettings],
   );
 
-  const board = useMemo(() => {
-    if (!scramble) {
-      return { facelets: solvedFacelets(), homes: new Map<string, string>() };
-    }
+  const facelets: Facelets = useMemo(() => {
+    if (!scramble) return solvedFacelets();
     try {
-      return bldBoard(scramble, settings);
+      return bldFacelets(scramble, settings);
     } catch {
-      return { facelets: solvedFacelets(), homes: new Map<string, string>() };
+      return solvedFacelets();
     }
   }, [scramble, settings]);
-  const facelets: Facelets = board.facelets;
-  const homes = board.homes;
 
   const labels = useMemo(() => bldFaceletLabels(settings), [settings]);
   const edgeReadPosition =
@@ -316,8 +312,11 @@ export function BlindPage() {
     setSettingsError(null);
     try {
       const response = await api.bldSettings();
-      setSettings(response.settings);
-      setSavedSettings(response.settings);
+      const loaded = validateBldSettings(response.settings)
+        ? { ...DEFAULT_BLD_SETTINGS }
+        : response.settings;
+      setSettings(loaded);
+      setSavedSettings(loaded);
       setSettingsLoaded(true);
     } catch (error) {
       setSettingsError(error instanceof Error ? error.message : "Could not load blindfold settings.");
@@ -574,7 +573,7 @@ export function BlindPage() {
           ) : null}
 
           <div className="bld-net-stage">
-            <BldNet facelets={facelets} homes={homes} settings={settings} />
+            <BldNet facelets={facelets} settings={settings} />
           </div>
           <p className="bld-orientation-note">
             The scramble is written for green front / white top. Scramble normally, then hold the
@@ -790,8 +789,8 @@ export function BlindPage() {
               <p className="field-hint">
                 Start on the buffer's {settings.edgeRead === "top" ? "U sticker" : "R sticker"}.
                 Scheme label for that position: default {edgeReadInfo?.defaultLetter ?? "?"}, now{" "}
-                <strong>{edgeReadInfo?.label || "·"}</strong>. The net shows the sticker currently
-                in that spot.
+                <strong>{edgeReadInfo?.label || "·"}</strong>. The net shows the scheme letter for
+                each position.
               </p>
             </div>
 
