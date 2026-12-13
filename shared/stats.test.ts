@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { computeStats, effectiveMs, trimmedAverage } from "./stats";
+import {
+  bestTrimmedAverage,
+  computeStats,
+  effectiveMs,
+  trimmedAverage,
+} from "./stats";
 import type { Penalty, SolveDto } from "./types";
 
 let id = 0;
@@ -11,6 +16,8 @@ function solve(rawMs: number, penalty: Penalty = "none"): SolveDto {
     scramble: "R U R' U'",
     rawMs,
     penalty,
+    category: "random",
+    puzzle: "3x3",
     createdAt: id,
     updatedAt: id,
   };
@@ -60,6 +67,49 @@ describe("trimmedAverage", () => {
   });
 });
 
+describe("bestTrimmedAverage", () => {
+  it("returns the best of all complete windows", () => {
+    const solves = [
+      solve(20_000),
+      solve(21_000),
+      solve(22_000),
+      solve(23_000),
+      solve(24_000),
+      solve(10_000),
+      solve(11_000),
+      solve(12_000),
+      solve(13_000),
+      solve(14_000),
+    ];
+    expect(bestTrimmedAverage(solves, 5)).toBe(12_000);
+  });
+
+  it("skips DNF windows and uses the next best", () => {
+    const solves = [
+      solve(10_000),
+      solve(11_000),
+      solve(12_000),
+      solve(13_000),
+      solve(14_000),
+      solve(9_000, "dnf"),
+      solve(9_000, "dnf"),
+      solve(20_000),
+      solve(21_000),
+      solve(22_000),
+    ];
+    expect(bestTrimmedAverage(solves, 5)).toBe(12_000);
+  });
+
+  it("returns DNF when every complete window has two DNFs", () => {
+    const solves = [solve(10_000), solve(9_000, "dnf"), solve(9_000, "dnf"), solve(11_000), solve(12_000)];
+    expect(bestTrimmedAverage(solves, 5)).toBe("dnf");
+  });
+
+  it("returns null until a complete window exists", () => {
+    expect(bestTrimmedAverage([solve(1000), solve(2000)], 5)).toBeNull();
+  });
+});
+
 describe("computeStats", () => {
   it("computes session mean, best and worst", () => {
     const stats = computeStats([
@@ -79,6 +129,8 @@ describe("computeStats", () => {
     expect(computeStats([])).toEqual({
       ao5: null,
       ao12: null,
+      bestAo5: null,
+      bestAo12: null,
       mean: null,
       best: null,
       worst: null,

@@ -3,10 +3,13 @@ import type {
   BootstrapDto,
   MeDto,
   Penalty,
+  PersonalBestDto,
+  Puzzle,
   ScrambleDto,
   SessionResetResponseDto,
   SavedExampleDto,
   SessionSummaryDto,
+  SolveCategory,
   SolveDto,
 } from "../shared/types";
 import { getBasePath } from "./lib/basePath";
@@ -84,15 +87,24 @@ export const api = {
     return request("/api/auth/logout", { method: "POST" });
   },
 
-  scramble(): Promise<ScrambleDto> {
-    return request("/api/scramble");
+  scramble(puzzle: Puzzle = "3x3"): Promise<ScrambleDto> {
+    return request(`/api/scramble?puzzle=${encodeURIComponent(puzzle)}`);
   },
 
-  createSolve(input: { scramble: string; rawMs: number }): Promise<{ solve: SolveDto }> {
+  createSolve(input: {
+    scramble: string;
+    rawMs: number;
+    category: SolveCategory;
+    puzzle: Puzzle;
+  }): Promise<{ solve: SolveDto }> {
     return request("/api/solves", {
       method: "POST",
       body: JSON.stringify(input),
     });
+  },
+
+  personalBests(): Promise<{ personalBests: PersonalBestDto[] }> {
+    return request("/api/personal-bests");
   },
 
   updatePenalty(solveId: string, penalty: Penalty): Promise<{ solve: SolveDto }> {

@@ -2,19 +2,30 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { Spinner, ArrowRightIcon, CubeMark } from "../components/icons";
+import { CATEGORY_LABELS, PUZZLE_LABELS } from "../../shared/events";
 import { formatDateRange, formatStat } from "../../shared/time";
-import type { SessionSummaryDto } from "../../shared/types";
+import type { PersonalBestDto, SessionSummaryDto } from "../../shared/types";
+
+function personalMean(personalBest: PersonalBestDto) {
+  if (personalBest.meanMs !== null) return personalBest.meanMs;
+  return personalBest.dnfCount > 0 ? "dnf" : null;
+}
 
 export function HistoryPage() {
   const [sessions, setSessions] = useState<SessionSummaryDto[] | null>(null);
+  const [personalBests, setPersonalBests] = useState<PersonalBestDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const visibleSessions = sessions?.filter((session) => session.solveCount > 0 || !session.isActive) ?? null;
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const result = await api.sessions();
-      setSessions(result.sessions);
+      const [sessionResult, bestResult] = await Promise.all([
+        api.sessions(),
+        api.personalBests(),
+      ]);
+      setSessions(sessionResult.sessions);
+      setPersonalBests(bestResult.personalBests);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load your history.");
     }
@@ -39,6 +50,36 @@ export function HistoryPage() {
           <ArrowRightIcon />
         </Link>
       </div>
+
+      {personalBests && personalBests.length > 0 ? (
+        <section className="panel personal-bests" aria-label="Personal bests">
+          <div className="panel-heading">
+            <div>
+              <div className="eyebrow">All sessions</div>
+              <h2>Personal bests</h2>
+            </div>
+          </div>
+          <div className="pb-table">
+            {personalBests.map((best) => (
+              <div className="pb-row" key={`${best.category}-${best.puzzle}`}>
+                <span className="pb-type">
+                  <strong>{CATEGORY_LABELS[best.category]}</strong>
+                  <span>{PUZZLE_LABELS[best.puzzle]}</span>
+                </span>
+                <span className="pb-value">
+                  <span>PB</span>
+                  <strong>{formatStat(best.bestMs)}</strong>
+                </span>
+                <span className="pb-value">
+                  <span>Average</span>
+                  <strong>{formatStat(personalMean(best))}</strong>
+                </span>
+                <span className="pb-count">{best.solveCount}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       {error ? (
         <div className="page-error">
@@ -100,6 +141,37 @@ export function HistoryPage() {
                   </strong>
                 </div>
               </div>
+
+              {session.categories.length > 0 ? (
+                <div className="history-categories">
+                  <div className="history-categories-head">
+                    <span>Category</span>
+                    <span>Best</span>
+                    <span>Ao5</span>
+                    <span>Ao12</span>
+                    <span>Avg</span>
+                  </div>
+                  {session.categories.map((entry) => (
+                    <div
+                      className="history-category-row"
+                      key={`${entry.category}-${entry.puzzle}`}
+                    >
+                      <span className="history-category-type">
+                        <strong>{CATEGORY_LABELS[entry.category]}</strong>
+                        <span>
+                          {PUZZLE_LABELS[entry.puzzle]} · {entry.solveCount}
+                        </span>
+                      </span>
+                      <span>{formatStat(entry.bestMs)}</span>
+                      <span>{formatStat(entry.bestAo5)}</span>
+                      <span>{formatStat(entry.bestAo12)}</span>
+                      <span>
+                        {formatStat(entry.meanMs ?? (entry.dnfCount > 0 ? "dnf" : null))}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
 
               <div className="history-card-footer">
                 <span>{session.solveCount === 1 ? "1 solve" : `${session.solveCount} solves`}</span>

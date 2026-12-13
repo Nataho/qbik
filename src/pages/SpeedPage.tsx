@@ -8,13 +8,20 @@ import { StatsPanel } from "../components/StatsPanel";
 import { Timer } from "../components/Timer";
 import { TimesPanel } from "../components/TimesPanel";
 import { useToast } from "../components/ToastProvider";
-import type { Penalty, ScrambleDto } from "../../shared/types";
+import { DEFAULT_CATEGORY, DEFAULT_PUZZLE } from "../../shared/events";
+import { computeStatsFor } from "../../shared/stats";
+import type {
+  Penalty,
+  PersonalBestDto,
+  Puzzle,
+  ScrambleDto,
+  SolveCategory,
+} from "../../shared/types";
 
 export function SpeedPage() {
   const {
     currentSession,
     solves,
-    stats,
     addSolve,
     updateSolve,
     removeSolve,
@@ -22,9 +29,15 @@ export function SpeedPage() {
   } = useApp();
   const toast = useToast();
 
+  const lastSolve = solves.length > 0 ? solves[solves.length - 1]! : null;
+  const [category, setCategory] = useState<SolveCategory>(
+    () => lastSolve?.category ?? DEFAULT_CATEGORY,
+  );
+  const [puzzle, setPuzzle] = useState<Puzzle>(() => lastSolve?.puzzle ?? DEFAULT_PUZZLE);
   const [scramble, setScramble] = useState<ScrambleDto | null>(null);
   const [scrambleLoading, setScrambleLoading] = useState(true);
   const [scrambleError, setScrambleError] = useState<string | null>(null);
+  const [personalBests, setPersonalBests] = useState<PersonalBestDto[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
@@ -38,7 +51,7 @@ export function SpeedPage() {
     setScrambleLoading(true);
     setScrambleError(null);
     try {
-      const next = await api.scramble();
+      const next = await api.scramble(puzzle);
       if (requestId === scrambleRequest.current) setScramble(next);
     } catch (error) {
       if (requestId === scrambleRequest.current) {
@@ -47,11 +60,24 @@ export function SpeedPage() {
     } finally {
       if (requestId === scrambleRequest.current) setScrambleLoading(false);
     }
+  }, [puzzle]);
+
+  const loadPersonalBests = useCallback(async () => {
+    try {
+      const response = await api.personalBests();
+      setPersonalBests(response.personalBests);
+    } catch {
+      // The session stats still work if the personal-best query is unavailable.
+    }
   }, []);
 
   useEffect(() => {
     void loadScramble();
   }, [loadScramble]);
+
+  useEffect(() => {
+    void loadPersonalBests();
+  }, [loadPersonalBests]);
 
   useEffect(() => {
     if (selectedId && solves.some((solve) => solve.id === selectedId)) return;
@@ -67,13 +93,15 @@ export function SpeedPage() {
 
   const handleSolve = useCallback(
     (rawMs: number, scrambleText: string) => {
+      const solvePuzzle = scramble?.puzzle ?? puzzle;
       void loadScramble();
       setSaving(true);
       void api
-        .createSolve({ scramble: scrambleText, rawMs })
+        .createSolve({ scramble: scrambleText, rawMs, category, puzzle: solvePuzzle })
         .then(({ solve }) => {
           addSolve(solve);
           setSelectedId(solve.id);
+          void loadPersonalBests();
         })
         .catch((error) => {
           toast.show(
@@ -83,7 +111,7 @@ export function SpeedPage() {
         })
         .finally(() => setSaving(false));
     },
-    [addSolve, loadScramble, toast],
+    [addSolve, category, loadPersonalBests, loadScramble, puzzle, scramble, toast],
   );
 
   const handlePenalty = useCallback(
@@ -92,24 +120,30 @@ export function SpeedPage() {
       const nextPenalty: Penalty = selected.penalty === penalty ? "none" : penalty;
       void api
         .updatePenalty(selected.id, nextPenalty)
-        .then(({ solve }) => updateSolve(solve))
+        .then(({ solve }) => {
+          updateSolve(solve);
+          void loadPersonalBests();
+        })
         .catch((error) => {
           toast.show(error instanceof Error ? error.message : "Could not update that solve.", "error");
         });
     },
-    [selected, toast, updateSolve],
+    [loadPersonalBests, selected, toast, updateSolve],
   );
 
   const handleDelete = useCallback(
     (id: string) => {
       void api
         .deleteSolve(id)
-        .then(() => removeSolve(id))
+        .then(() => {
+          removeSolve(id);
+          void loadPersonalBests();
+        })
         .catch((error) => {
           toast.show(error instanceof Error ? error.message : "Could not delete that solve.", "error");
         });
     },
-    [removeSolve, toast],
+    [loadPersonalBests, removeSolve, toast],
   );
 
   const confirmReset = useCallback(() => {
@@ -119,6 +153,8 @@ export function SpeedPage() {
       .then(({ currentSession: nextSession, solves: nextSolves }) => {
         applySessionReset(nextSession, nextSolves);
         setSelectedId(null);
+        setCategory(DEFAULT_CATEGORY);
+        setPuzzle(DEFAULT_PUZZLE);
         setResetOpen(false);
         toast.show(`${nextSession.name} started. The previous session is in History.`, "success");
       })
@@ -129,6 +165,12 @@ export function SpeedPage() {
   }, [applySessionReset, toast]);
 
   const solveCount = solves.length;
+  const categoryStats = computeStatsFor(solves, category, puzzle);
+  const categorySolveCount = solves.filter(
+    (solve) => solve.category === category && solve.puzzle === puzzle,
+  ).length;
+  const personalBest =
+    personalBests?.find((best) => best.category === category && best.puzzle === puzzle) ?? null;
   const previousSessionName = currentSession?.name ?? "This session";
 
   return (
@@ -158,7 +200,16 @@ export function SpeedPage() {
             onDelete={handleDelete}
             disabled={running}
           />
-          <StatsPanel stats={stats} solveCount={solveCount} />
+          <StatsPanel
+            stats={categoryStats}
+            solveCount={categorySolveCount}
+            category={category}
+            puzzle={puzzle}
+            personalBest={personalBest}
+            onCategoryChange={setCategory}
+            onPuzzleChange={setPuzzle}
+            disabled={running || saving || resetBusy}
+          />
         </div>
       </div>
 

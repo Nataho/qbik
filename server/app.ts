@@ -35,7 +35,21 @@ import {
   type BldMode,
   type BldSettings,
 } from "../shared/bld";
-import type { AuthResponseDto, BootstrapDto, FaceName, Penalty, ScrambleDto } from "../shared/types";
+import {
+  DEFAULT_CATEGORY,
+  DEFAULT_PUZZLE,
+  isPuzzle,
+  isSolveCategory,
+} from "../shared/events";
+import type {
+  AuthResponseDto,
+  BootstrapDto,
+  FaceName,
+  Penalty,
+  Puzzle,
+  ScrambleDto,
+  SolveCategory,
+} from "../shared/types";
 
 const COOKIE_NAME = "qbik_session";
 const SESSION_COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
@@ -56,7 +70,7 @@ type AppEnv = {
 };
 
 export interface ScrambleSource {
-  take(): Promise<ScrambleDto>;
+  take(puzzle: Puzzle): Promise<ScrambleDto>;
 }
 
 export interface CreateAppOptions {
@@ -129,7 +143,7 @@ async function readJson(c: Context): Promise<Record<string, unknown> | null> {
 function validateScramble(value: unknown): string {
   if (typeof value !== "string") throw new ApiError(400, "Scramble is required.");
   const scramble = value.trim();
-  if (scramble.length < 1 || scramble.length > 240) {
+  if (scramble.length < 1 || scramble.length > 1200) {
     throw new ApiError(400, "That scramble is not valid.");
   }
   return scramble;
@@ -420,7 +434,14 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
 
   app.get("/api/scramble", async (c) => {
     requireAccount(c);
-    return c.json(await scrambles.take());
+    const puzzle = c.req.query("puzzle") ?? DEFAULT_PUZZLE;
+    if (!isPuzzle(puzzle)) throw new ApiError(400, "Unknown puzzle.");
+    return c.json(await scrambles.take(puzzle));
+  });
+
+  app.get("/api/personal-bests", (c) => {
+    const account = requireAccount(c);
+    return c.json({ personalBests: db.listPersonalBests(account.id) });
   });
 
   app.post("/api/solves", async (c) => {
@@ -431,9 +452,20 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
     if (typeof rawMs !== "number" || !Number.isFinite(rawMs) || rawMs < 0 || rawMs > 60 * 60 * 1000) {
       throw new ApiError(400, "That solve time is not valid.");
     }
+    const category = body?.category ?? DEFAULT_CATEGORY;
+    if (!isSolveCategory(category)) throw new ApiError(400, "Unknown solve category.");
+    const puzzle = body?.puzzle ?? DEFAULT_PUZZLE;
+    if (!isPuzzle(puzzle)) throw new ApiError(400, "Unknown puzzle.");
 
     const session = db.ensureActiveSession(account.id, clock());
-    const solve = db.createSolve(session.id, scramble, Math.round(rawMs), clock());
+    const solve = db.createSolve(
+      session.id,
+      scramble,
+      Math.round(rawMs),
+      category as SolveCategory,
+      puzzle,
+      clock(),
+    );
     return c.json({ solve });
   });
 

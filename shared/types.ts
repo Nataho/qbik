@@ -1,11 +1,17 @@
 export type Penalty = "none" | "plus2" | "dnf";
 
+export type SolveCategory = "speedsolve" | "random" | "one-hand" | "blindfolded";
+
+export type Puzzle = "3x3" | "2x2" | "4x4" | "5x5" | "6x6" | "7x7";
+
 export interface SolveDto {
   id: string;
   sessionId: string;
   scramble: string;
   rawMs: number;
   penalty: Penalty;
+  category: SolveCategory;
+  puzzle: Puzzle;
   createdAt: number;
   updatedAt: number;
 }
@@ -16,7 +22,8 @@ export type Facelets = Record<FaceName, string[]>;
 
 export interface ScrambleDto {
   scramble: string;
-  facelets: Facelets;
+  puzzle: Puzzle;
+  facelets: Facelets | null;
 }
 
 export interface MeDto {
@@ -34,6 +41,17 @@ export interface CurrentSessionDto {
   solveCount: number;
 }
 
+export interface SessionCategorySummaryDto {
+  category: SolveCategory;
+  puzzle: Puzzle;
+  solveCount: number;
+  dnfCount: number;
+  bestMs: number | null;
+  bestAo5: StatValue;
+  bestAo12: StatValue;
+  meanMs: number | null;
+}
+
 export interface SessionSummaryDto {
   id: string;
   name: string;
@@ -44,6 +62,16 @@ export interface SessionSummaryDto {
   bestMs: number | null;
   meanMs: number | null;
   isActive: boolean;
+  categories: SessionCategorySummaryDto[];
+}
+
+export interface PersonalBestDto {
+  category: SolveCategory;
+  puzzle: Puzzle;
+  solveCount: number;
+  dnfCount: number;
+  bestMs: number | null;
+  meanMs: number | null;
 }
 
 export interface BootstrapDto {
@@ -76,6 +104,8 @@ export type StatValue = number | "dnf" | null;
 export interface StatsDto {
   ao5: StatValue;
   ao12: StatValue;
+  bestAo5: StatValue;
+  bestAo12: StatValue;
   mean: StatValue;
   best: StatValue;
   worst: StatValue;

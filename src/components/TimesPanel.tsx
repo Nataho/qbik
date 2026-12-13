@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { CATEGORY_LABELS, PUZZLE_LABELS } from "../../shared/events";
 import type { CurrentSessionDto, SolveDto } from "../../shared/types";
 import { formatDateTime, formatSolve } from "../../shared/time";
 import { TrashIcon } from "./icons";
@@ -75,11 +76,15 @@ export function TimesPanel({
                     onSelect(solve.id);
                   }
                 }}
-                title={`${formatDateTime(solve.createdAt)} · ${solve.scramble}`}
+                title={`${formatDateTime(solve.createdAt)} · ${CATEGORY_LABELS[solve.category]} · ${PUZZLE_LABELS[solve.puzzle]} · ${solve.scramble}`}
               >
                 <span className="solve-index">{index + 1}</span>
                 <span className={`solve-time solve-time--${solve.penalty}`}>
                   {formatSolve(solve)}
+                </span>
+                <span className="solve-tags">
+                  <span className="tag tag--category">{CATEGORY_LABELS[solve.category]}</span>
+                  <span className="tag tag--puzzle">{PUZZLE_LABELS[solve.puzzle]}</span>
                 </span>
                 <button
                   type="button"

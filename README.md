@@ -20,6 +20,7 @@ Built for [Homedroid](https://github.com/sudiptacmd/homedroid): one Node process
 - Session history page, ready for the later 3D replay work
 - **Find a scramble** page: draw or paste a cube state, get a near-optimal solution and a scramble that recreates it
 - **Old Pochmann trainer** page: check edge and corner memos against a scramble, with a labelled net and letter-by-letter feedback
+- Category and cube tags on every solve, with per-category session stats and all-time personal bests
 - Saved example scrambles with names, private to each account
 - SQLite storage, UTC timestamps, and no external services
 
@@ -73,6 +74,25 @@ Passwords are hashed with Node's `scrypt`. Login attempts are rate-limited.
 ## Sessions
 
 A reset does not delete solves. It closes the current session and creates the next one. Stats and the timer list start fresh, and the old session stays on the History page. Session and solve timestamps are stored in UTC.
+
+## Categories and puzzles
+
+Every solve is tagged with a **category** and a **cube**:
+
+- Categories: `Speedsolve`, `Random`, `One hand`, `Blindfolded`
+- Cubes: `3x3`, `2x2`, `4x4`, `5x5`, `6x6`, `7x7`
+
+The default is `Random · 3x3`; solves from before this feature migrate to that tag. The category and cube selectors are in the stats panel on the timer page. Changing the cube loads that puzzle's official scramble. 3x3 keeps the cube net; the larger puzzles show the scramble text and a cube-size badge.
+
+For each category + cube pair, the timer page shows:
+
+- All-time PB and all-time average across every session
+- Best Ao5 and best Ao12 in the current session
+- Current-session average and best single
+
+The History page adds a per-session breakdown for every category + cube in that session, plus an all-time personal-bests table. Averages use the same trimmed WCA rules and DNF/+2 handling as the rest of the timer.
+
+The `Blindfolded` category records timed BLD solves on the timer. The Old Pochmann trainer stays a practice checker and does not log solves.
 
 ## Find a scramble
 

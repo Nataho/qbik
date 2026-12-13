@@ -6,11 +6,17 @@ import type {
   FaceName,
   MeDto,
   Penalty,
+  PersonalBestDto,
+  Puzzle,
   SavedExampleDto,
+  SessionCategorySummaryDto,
   SessionSummaryDto,
+  SolveCategory,
   SolveDto,
 } from "../shared/types";
 import { faceletStringToFacelets } from "../shared/cube";
+import { computeStats } from "../shared/stats";
+import { PUZZLES, SOLVE_CATEGORIES } from "../shared/events";
 import {
   DEFAULT_BLD_SETTINGS,
   validateBldSettings,
@@ -55,8 +61,19 @@ export interface SolveRow {
   scramble: string;
   raw_ms: number;
   penalty: Penalty;
+  category: SolveCategory;
+  puzzle: Puzzle;
   created_at: number;
   updated_at: number;
+}
+
+interface PersonalBestRow {
+  category: SolveCategory;
+  puzzle: Puzzle;
+  solve_count: number;
+  dnf_count: number;
+  best_ms: number | null;
+  mean_ms: number | null;
 }
 
 interface SessionSummaryRow {
@@ -140,6 +157,8 @@ CREATE TABLE IF NOT EXISTS solves (
   scramble TEXT NOT NULL,
   raw_ms INTEGER NOT NULL,
   penalty TEXT NOT NULL DEFAULT 'none' CHECK (penalty IN ('none', 'plus2', 'dnf')),
+  category TEXT NOT NULL DEFAULT 'random',
+  puzzle TEXT NOT NULL DEFAULT '3x3',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -179,6 +198,8 @@ function toSolveDto(row: SolveRow): SolveDto {
     scramble: row.scramble,
     rawMs: row.raw_ms,
     penalty: row.penalty,
+    category: row.category,
+    puzzle: row.puzzle,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -196,6 +217,17 @@ export class QbikDb {
     this.db.exec("PRAGMA foreign_keys = ON");
     this.db.exec("PRAGMA busy_timeout = 5000");
     this.db.exec(SCHEMA);
+    this.migrateSolveTags();
+  }
+
+  private migrateSolveTags(): void {
+    const columns = this.db.prepare("PRAGMA table_info(solves)").all() as { name: string }[];
+    if (!columns.some((column) => column.name === "category")) {
+      this.db.exec("ALTER TABLE solves ADD COLUMN category TEXT NOT NULL DEFAULT 'random'");
+    }
+    if (!columns.some((column) => column.name === "puzzle")) {
+      this.db.exec("ALTER TABLE solves ADD COLUMN puzzle TEXT NOT NULL DEFAULT '3x3'");
+    }
   }
 
   close(): void {
@@ -449,6 +481,56 @@ export class QbikDb {
       )
       .all(accountId) as unknown as SessionSummaryRow[];
 
+    const solveRows = this.db
+      .prepare(
+        `SELECT s.* FROM solves s
+         JOIN solve_sessions ss ON ss.id = s.session_id
+         WHERE ss.account_id = ?
+         ORDER BY s.created_at ASC, s.rowid ASC`,
+      )
+      .all(accountId) as unknown as SolveRow[];
+
+    const solvesBySession = new Map<string, SolveDto[]>();
+    for (const row of solveRows) {
+      const solve = toSolveDto(row);
+      const list = solvesBySession.get(solve.sessionId) ?? [];
+      list.push(solve);
+      solvesBySession.set(solve.sessionId, list);
+    }
+
+    const categoryOrder = new Map(SOLVE_CATEGORIES.map((category, index) => [category, index]));
+    const puzzleOrder = new Map(PUZZLES.map((puzzle, index) => [puzzle, index]));
+
+    const categoriesFor = (sessionId: string): SessionCategorySummaryDto[] => {
+      const groups = new Map<string, SolveDto[]>();
+      for (const solve of solvesBySession.get(sessionId) ?? []) {
+        const key = `${solve.category}|${solve.puzzle}`;
+        const group = groups.get(key) ?? [];
+        group.push(solve);
+        groups.set(key, group);
+      }
+      return [...groups.values()]
+        .map((group) => {
+          const first = group[0]!;
+          const stats = computeStats(group);
+          return {
+            category: first.category,
+            puzzle: first.puzzle,
+            solveCount: group.length,
+            dnfCount: stats.dnfCount,
+            bestMs: typeof stats.best === "number" ? stats.best : null,
+            bestAo5: stats.bestAo5,
+            bestAo12: stats.bestAo12,
+            meanMs: typeof stats.mean === "number" ? stats.mean : null,
+          };
+        })
+        .sort(
+          (a, b) =>
+            (categoryOrder.get(a.category) ?? 99) - (categoryOrder.get(b.category) ?? 99) ||
+            (puzzleOrder.get(a.puzzle) ?? 99) - (puzzleOrder.get(b.puzzle) ?? 99),
+        );
+    };
+
     return rows.map((row) => ({
       id: row.id,
       name: row.name,
@@ -459,7 +541,47 @@ export class QbikDb {
       bestMs: row.best_ms === null ? null : Number(row.best_ms),
       meanMs: row.mean_ms === null ? null : Number(row.mean_ms),
       isActive: row.ended_at === null,
+      categories: categoriesFor(row.id),
     }));
+  }
+
+  listPersonalBests(accountId: string): PersonalBestDto[] {
+    const rows = this.db
+      .prepare(
+        `SELECT
+           s.category,
+           s.puzzle,
+           COUNT(*) AS solve_count,
+           SUM(CASE WHEN s.penalty = 'dnf' THEN 1 ELSE 0 END) AS dnf_count,
+           MIN(CASE WHEN s.penalty != 'dnf'
+             THEN s.raw_ms + CASE WHEN s.penalty = 'plus2' THEN 2000 ELSE 0 END
+             ELSE NULL END) AS best_ms,
+           AVG(CASE WHEN s.penalty != 'dnf'
+             THEN s.raw_ms + CASE WHEN s.penalty = 'plus2' THEN 2000 ELSE 0 END
+             ELSE NULL END) AS mean_ms
+         FROM solves s
+         JOIN solve_sessions ss ON ss.id = s.session_id
+         WHERE ss.account_id = ?
+         GROUP BY s.category, s.puzzle`,
+      )
+      .all(accountId) as unknown as PersonalBestRow[];
+
+    const categoryOrder = new Map(SOLVE_CATEGORIES.map((category, index) => [category, index]));
+    const puzzleOrder = new Map(PUZZLES.map((puzzle, index) => [puzzle, index]));
+    return rows
+      .map((row) => ({
+        category: row.category,
+        puzzle: row.puzzle,
+        solveCount: Number(row.solve_count ?? 0),
+        dnfCount: Number(row.dnf_count ?? 0),
+        bestMs: row.best_ms === null ? null : Number(row.best_ms),
+        meanMs: row.mean_ms === null ? null : Number(row.mean_ms),
+      }))
+      .sort(
+        (a, b) =>
+          (categoryOrder.get(a.category) ?? 99) - (categoryOrder.get(b.category) ?? 99) ||
+          (puzzleOrder.get(a.puzzle) ?? 99) - (puzzleOrder.get(b.puzzle) ?? 99),
+      );
   }
 
   // --- solves -------------------------------------------------------------------
@@ -471,14 +593,22 @@ export class QbikDb {
     return rows.map(toSolveDto);
   }
 
-  createSolve(sessionId: string, scramble: string, rawMs: number, now: number): SolveDto {
+  createSolve(
+    sessionId: string,
+    scramble: string,
+    rawMs: number,
+    category: SolveCategory,
+    puzzle: Puzzle,
+    now: number,
+  ): SolveDto {
     const id = crypto.randomUUID();
     this.db
       .prepare(
-        `INSERT INTO solves (id, session_id, scramble, raw_ms, penalty, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'none', ?, ?)`,
+        `INSERT INTO solves
+          (id, session_id, scramble, raw_ms, penalty, category, puzzle, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'none', ?, ?, ?, ?)`,
       )
-      .run(id, sessionId, scramble, rawMs, now, now);
+      .run(id, sessionId, scramble, rawMs, category, puzzle, now, now);
     return toSolveDto(
       this.db.prepare("SELECT * FROM solves WHERE id = ?").get(id) as unknown as SolveRow,
     );

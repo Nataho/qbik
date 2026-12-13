@@ -15,6 +15,7 @@ export function ScrambleCard({ scramble, loading, error, onRetry }: ScrambleCard
       <div className="scramble-copy">
         <div className="eyebrow">
           Scramble
+          {scramble ? <span className="scramble-puzzle">{scramble.puzzle}</span> : null}
           <span className="eyebrow-line" />
         </div>
         {loading ? (
@@ -34,10 +35,15 @@ export function ScrambleCard({ scramble, loading, error, onRetry }: ScrambleCard
         )}
       </div>
       <div className="scramble-net">
-        {scramble ? (
+        {scramble?.facelets ? (
           <CubeNet facelets={scramble.facelets} />
         ) : (
-          <div className="net-placeholder" aria-hidden="true" />
+          <div
+            className={`net-placeholder${scramble ? " net-placeholder--puzzle" : ""}`}
+            aria-hidden="true"
+          >
+            {scramble ? <span className="net-placeholder-puzzle">{scramble.puzzle}</span> : null}
+          </div>
         )}
       </div>
     </section>
