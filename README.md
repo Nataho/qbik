@@ -19,7 +19,7 @@ Built for [Homedroid](https://github.com/sudiptacmd/homedroid): one Node process
 - Guest solves transfer to a new account, or import into an existing account
 - Session history page, ready for the later 3D replay work
 - **Find a scramble** page: draw or paste a cube state, get a near-optimal solution and a scramble that recreates it
-- **Old Pochmann trainer** page: check edge and corner memos against a scramble, with a labelled net and letter-by-letter feedback
+- **Old Pochmann trainer** page: check edge and corner memos against a scramble, with a labelled net, letter-by-letter feedback, and an optional blind practice timer
 - Category and cube tags on every solve, with per-category session stats and all-time personal bests
 - 15-second inspection with WCA penalties, plus an optional hidden running timer
 - Saved example scrambles with names, private to each account
@@ -117,7 +117,7 @@ Solved states can be saved as named examples. They are private to the account (o
 
 ## Old Pochmann trainer
 
-The Blind page is a practice checker, not a timer. Choose an official scramble or a saved Find example, then type the targets you would memorise. The labelled net shows the letter scheme on the scrambled cube, with the buffer sticker highlighted. Qbik applies the Old Pochmann shots to the scramble and checks the result:
+The Blind page is a practice checker with an optional timed mode. Choose an official scramble or a saved Find example, then type the targets you would memorise. The labelled net shows the letter scheme on the scrambled cube, with the buffer sticker highlighted. Qbik applies the Old Pochmann shots to the scramble and checks the result:
 
 - **Full solve** checks the edges, the parity button, and the corners.
 - **Edges** checks only the edges. **Corners** checks only the corners and ignores parity.
@@ -133,6 +133,8 @@ Each account has its own defaults and can change:
 - Edge buffer reading: the top sticker or the side sticker
 - Whether the parity button appears in full solve. When it is disabled, full-solve checks account for parity automatically.
 - The 24 edge and 24 corner sticker labels. A–X is the default, and every label can be edited. Editing is optional; the default scheme works immediately.
+
+At the bottom of the Blind page is a practice timer that uses the same two-stage hold/release flow as the main timer, with no inspection and no scramble reset on stop. It respects the account's **Hide timer** setting. Stopping only freezes the clock, so the scramble, net, memo inputs, and check result stay in place. The scramble changes only through **New scramble** or picking a saved scramble, which also resets the timer. Nothing is saved to solve history or stats.
 
 Blindfold settings are stored per account or guest. No solve times or history are recorded by this page.
 

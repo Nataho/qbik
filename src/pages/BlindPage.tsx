@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useApp } from "../AppContext";
 import { BldNet } from "../components/BldNet";
 import { BldSchemeEditor } from "../components/BldSchemeEditor";
+import { Timer } from "../components/Timer";
 import { useToast } from "../components/ToastProvider";
 import { ArrowRightIcon, Spinner } from "../components/icons";
 import { copyText } from "../lib/clipboard";
@@ -277,6 +278,7 @@ export function BlindPage() {
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
   const [evaluation, setEvaluation] = useState<BldEvaluation | null>(null);
+  const [hideTimer, setHideTimer] = useState(false);
 
   const startedRef = useRef(false);
 
@@ -324,6 +326,15 @@ export function BlindPage() {
     }
   }, []);
 
+  const loadTimerSettings = useCallback(async () => {
+    try {
+      const response = await api.timerSettings();
+      setHideTimer(response.settings.hideTimer);
+    } catch {
+      // The practice timer still works with the default visible digits.
+    }
+  }, []);
+
   const loadExamples = useCallback(async () => {
     setExamplesError(null);
     try {
@@ -357,8 +368,9 @@ export function BlindPage() {
     startedRef.current = true;
     void loadSettings();
     void loadExamples();
+    void loadTimerSettings();
     void loadNewScramble();
-  }, [loadExamples, loadNewScramble, loadSettings]);
+  }, [loadExamples, loadNewScramble, loadSettings, loadTimerSettings]);
 
   const handleExampleChange = (id: string) => {
     if (!id) return;
@@ -479,6 +491,10 @@ export function BlindPage() {
       setChecking(false);
     }
   };
+
+  const handleTimerStop = useCallback(() => {
+    // Practice only: stopping keeps the scramble and does not record a solve.
+  }, []);
 
   const handleCopyScramble = async () => {
     if (!scramble) return;
@@ -894,6 +910,37 @@ export function BlindPage() {
           </section>
         </aside>
       </div>
+
+      <section className="panel bld-timer" aria-label="Blind practice timer">
+        <div className="bld-timer-head">
+          <div>
+            <div className="eyebrow">Practice timer</div>
+            <h2>Time a blind attempt</h2>
+          </div>
+          <span className="bld-timer-hint">
+            No inspection · nothing is saved · stopping keeps this scramble
+          </span>
+        </div>
+        <div className="bld-scramble-line bld-timer-scramble">
+          <code>{scramble || (scrambleLoading ? "Loading scramble…" : "No scramble loaded.")}</code>
+          <button
+            type="button"
+            className="copy-button"
+            onClick={() => void handleCopyScramble()}
+            disabled={!scramble}
+          >
+            Copy
+          </button>
+        </div>
+        <Timer
+          key={scramble}
+          scramble={scramble || null}
+          disabled={!scramble}
+          inspectionEnabled={false}
+          hideTimer={hideTimer}
+          onSolve={handleTimerStop}
+        />
+      </section>
     </div>
   );
 }
