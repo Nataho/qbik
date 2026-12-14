@@ -447,6 +447,72 @@ describe("Qbik API", () => {
     expect(invalid.status).toBe(400);
   });
 
+  it("stores timer settings per account", async () => {
+    const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
+    const cookie = cookieFrom(guest);
+
+    const defaults = await jsonRequest(app, "/api/timer/settings", { cookie });
+    expect(defaults.status).toBe(200);
+    expect((await defaults.json()) as { settings: unknown }).toEqual({
+      settings: { inspectionEnabled: true, hideTimer: false },
+    });
+
+    const saved = await jsonRequest(app, "/api/timer/settings", {
+      method: "PUT",
+      cookie,
+      body: JSON.stringify({ inspectionEnabled: false, hideTimer: true }),
+    });
+    expect(saved.status).toBe(200);
+    expect((await saved.json()) as { settings: unknown }).toEqual({
+      settings: { inspectionEnabled: false, hideTimer: true },
+    });
+
+    const bad = await jsonRequest(app, "/api/timer/settings", {
+      method: "PUT",
+      cookie,
+      body: JSON.stringify({ inspectionEnabled: "yes" }),
+    });
+    expect(bad.status).toBe(400);
+
+    const second = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
+    const secondCookie = cookieFrom(second);
+    const secondSettings = await jsonRequest(app, "/api/timer/settings", { cookie: secondCookie });
+    expect((await secondSettings.json()) as { settings: unknown }).toEqual({
+      settings: { inspectionEnabled: true, hideTimer: false },
+    });
+  });
+
+  it("stores an inspection penalty with a new solve", async () => {
+    const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
+    const cookie = cookieFrom(guest);
+
+    for (const penalty of ["plus2", "dnf"]) {
+      const created = await jsonRequest(app, "/api/solves", {
+        method: "POST",
+        cookie,
+        body: JSON.stringify({
+          scramble: fakeScramble.scramble,
+          rawMs: 12_000,
+          penalty,
+        }),
+      });
+      expect(created.status).toBe(200);
+      const body = (await created.json()) as { solve: { penalty: string } };
+      expect(body.solve.penalty).toBe(penalty);
+    }
+
+    const invalid = await jsonRequest(app, "/api/solves", {
+      method: "POST",
+      cookie,
+      body: JSON.stringify({
+        scramble: fakeScramble.scramble,
+        rawMs: 12_000,
+        penalty: "inspection",
+      }),
+    });
+    expect(invalid.status).toBe(400);
+  });
+
   it("stores blindfold settings per account and verifies a matching memo", async () => {
     const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
     const cookie = cookieFrom(guest);

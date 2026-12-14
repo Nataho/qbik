@@ -21,6 +21,7 @@ Built for [Homedroid](https://github.com/sudiptacmd/homedroid): one Node process
 - **Find a scramble** page: draw or paste a cube state, get a near-optimal solution and a scramble that recreates it
 - **Old Pochmann trainer** page: check edge and corner memos against a scramble, with a labelled net and letter-by-letter feedback
 - Category and cube tags on every solve, with per-category session stats and all-time personal bests
+- 15-second inspection with WCA penalties, plus an optional hidden running timer
 - Saved example scrambles with names, private to each account
 - SQLite storage, UTC timestamps, and no external services
 
@@ -93,6 +94,13 @@ For each category + cube pair, the timer page shows:
 The History page adds a per-session breakdown for every category + cube in that session, plus an all-time personal-bests table. Averages use the same trimmed WCA rules and DNF/+2 handling as the rest of the timer.
 
 The `Blindfolded` category records timed BLD solves on the timer. The Old Pochmann trainer stays a practice checker and does not log solves.
+
+## Inspection and hidden timer
+
+The timer settings popover (gear in the Stats panel) has two per-account options:
+
+- **15s inspection** — on by default. Hold/release once to start the 15-second countdown, then hold/release again to start the solve. The countdown keeps running during the second hold. Escape cancels inspection. Starting after 15 seconds adds +2; starting after 17 seconds records a DNF. Blindfolded always skips inspection; the first hold/release starts the solve, and the time includes memo plus solve.
+- **Hide timer** — off by default. Hides the running timer digits until you stop. The inspection countdown stays visible, and the final time appears when you stop.
 
 ## Find a scramble
 

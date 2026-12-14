@@ -74,6 +74,11 @@ export interface PersonalBestDto {
   meanMs: number | null;
 }
 
+export interface TimerSettingsDto {
+  inspectionEnabled: boolean;
+  hideTimer: boolean;
+}
+
 export interface BootstrapDto {
   me: MeDto;
   currentSession: CurrentSessionDto;

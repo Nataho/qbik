@@ -66,6 +66,20 @@ export function PlusIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function SettingsIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M8.4 3.2h3.2l.5 1.7 1.6.9 1.7-.6 1.6 2.7-1.2 1.3v1.8l1.2 1.3-1.6 2.7-1.7-.6-1.6.9-.5 1.7H8.4l-.5-1.7-1.6-.9-1.7.6-1.6-2.7L4.2 11V9.2L3 7.9l1.6-2.7 1.7.6 1.6-.9.5-1.7Z"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinejoin="round"
+      />
+      <circle cx="10" cy="10" r="2.2" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  );
+}
+
 export function Spinner({ small = false }: { small?: boolean }) {
   return <span className={`spinner${small ? " spinner--small" : ""}`} aria-hidden="true" />;
 }

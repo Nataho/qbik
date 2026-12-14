@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   CATEGORY_LABELS,
@@ -13,7 +14,7 @@ import type {
   StatValue,
   StatsDto,
 } from "../../shared/types";
-import { ArrowRightIcon } from "./icons";
+import { ArrowRightIcon, CloseIcon, SettingsIcon } from "./icons";
 
 interface StatsPanelProps {
   stats: StatsDto;
@@ -23,6 +24,10 @@ interface StatsPanelProps {
   personalBest: PersonalBestDto | null;
   onCategoryChange(category: SolveCategory): void;
   onPuzzleChange(puzzle: Puzzle): void;
+  inspectionEnabled: boolean;
+  hideTimer: boolean;
+  onInspectionChange(enabled: boolean): void;
+  onHideTimerChange(hidden: boolean): void;
   disabled?: boolean;
 }
 
@@ -40,8 +45,13 @@ export function StatsPanel({
   personalBest,
   onCategoryChange,
   onPuzzleChange,
+  inspectionEnabled,
+  hideTimer,
+  onInspectionChange,
+  onHideTimerChange,
   disabled = false,
 }: StatsPanelProps) {
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const rows: { key: string; label: string; value: StatValue }[] = [
     { key: "pb", label: "PB", value: personalBest?.bestMs ?? null },
     { key: "bestAo5", label: "Best Ao5", value: stats.bestAo5 },
@@ -65,9 +75,70 @@ export function StatsPanel({
             {CATEGORY_LABELS[category]} · {PUZZLE_LABELS[puzzle]}
           </h2>
         </div>
-        <span className="panel-count">
-          {solveCount} {solveCount === 1 ? "solve" : "solves"}
-        </span>
+        <div className="stats-panel-tools">
+          <span className="panel-count">
+            {solveCount} {solveCount === 1 ? "solve" : "solves"}
+          </span>
+          <button
+            type="button"
+            className="icon-button stats-settings-button"
+            aria-label="Timer settings"
+            aria-expanded={settingsOpen}
+            disabled={disabled}
+            onClick={() => setSettingsOpen((current) => !current)}
+          >
+            <SettingsIcon />
+          </button>
+          {settingsOpen ? (
+            <div className="timer-settings-popover" role="dialog" aria-label="Timer settings">
+              <div className="timer-settings-popover-head">
+                <span>Timer settings</span>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Close timer settings"
+                  onClick={() => setSettingsOpen(false)}
+                >
+                  <CloseIcon />
+                </button>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={inspectionEnabled}
+                className={`timer-setting-row${inspectionEnabled ? " is-on" : ""}`}
+                onClick={() => onInspectionChange(!inspectionEnabled)}
+                disabled={disabled}
+              >
+                <span className="timer-setting-copy">
+                  <strong>15s inspection</strong>
+                  <small>
+                    Speedsolve, Random and One hand. Blindfolded starts directly.
+                  </small>
+                </span>
+                <span className="timer-setting-switch" aria-hidden>
+                  <span />
+                </span>
+              </button>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={hideTimer}
+                className={`timer-setting-row${hideTimer ? " is-on" : ""}`}
+                onClick={() => onHideTimerChange(!hideTimer)}
+                disabled={disabled}
+              >
+                <span className="timer-setting-copy">
+                  <strong>Hide timer</strong>
+                  <small>Hide the running time until you stop.</small>
+                </span>
+                <span className="timer-setting-switch" aria-hidden>
+                  <span />
+                </span>
+              </button>
+            </div>
+          ) : null}
+        </div>
       </div>
 
       <div className="stats-controls">

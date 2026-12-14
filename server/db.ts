@@ -13,6 +13,7 @@ import type {
   SessionSummaryDto,
   SolveCategory,
   SolveDto,
+  TimerSettingsDto,
 } from "../shared/types";
 import { faceletStringToFacelets } from "../shared/cube";
 import { computeStats } from "../shared/stats";
@@ -187,6 +188,13 @@ CREATE TABLE IF NOT EXISTS bld_settings (
   parity_enabled INTEGER NOT NULL,
   edge_labels TEXT NOT NULL,
   corner_labels TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS timer_settings (
+  account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  inspection_enabled INTEGER NOT NULL,
+  hide_timer INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
 `;
@@ -600,15 +608,16 @@ export class QbikDb {
     category: SolveCategory,
     puzzle: Puzzle,
     now: number,
+    penalty: Penalty = "none",
   ): SolveDto {
     const id = crypto.randomUUID();
     this.db
       .prepare(
         `INSERT INTO solves
           (id, session_id, scramble, raw_ms, penalty, category, puzzle, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'none', ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, sessionId, scramble, rawMs, category, puzzle, now, now);
+      .run(id, sessionId, scramble, rawMs, penalty, category, puzzle, now, now);
     return toSolveDto(
       this.db.prepare("SELECT * FROM solves WHERE id = ?").get(id) as unknown as SolveRow,
     );
@@ -704,6 +713,43 @@ export class QbikDb {
       cornerLabels: row.corner_labels,
     };
     return validateBldSettings(settings) ? { ...DEFAULT_BLD_SETTINGS } : settings;
+  }
+
+  getTimerSettings(accountId: string): TimerSettingsDto {
+    const row = this.db
+      .prepare("SELECT * FROM timer_settings WHERE account_id = ?")
+      .get(accountId) as
+      | { inspection_enabled: number; hide_timer: number }
+      | undefined;
+    if (!row) return { inspectionEnabled: true, hideTimer: false };
+    return {
+      inspectionEnabled: row.inspection_enabled === 1,
+      hideTimer: row.hide_timer === 1,
+    };
+  }
+
+  saveTimerSettings(
+    accountId: string,
+    settings: TimerSettingsDto,
+    now: number,
+  ): TimerSettingsDto {
+    this.db
+      .prepare(
+        `INSERT INTO timer_settings
+          (account_id, inspection_enabled, hide_timer, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(account_id) DO UPDATE SET
+           inspection_enabled = excluded.inspection_enabled,
+           hide_timer = excluded.hide_timer,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        accountId,
+        settings.inspectionEnabled ? 1 : 0,
+        settings.hideTimer ? 1 : 0,
+        now,
+      );
+    return this.getTimerSettings(accountId);
   }
 
   saveBldSettings(accountId: string, settings: BldSettings, now: number): BldSettings {

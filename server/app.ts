@@ -49,6 +49,7 @@ import type {
   Puzzle,
   ScrambleDto,
   SolveCategory,
+  TimerSettingsDto,
 } from "../shared/types";
 
 const COOKIE_NAME = "qbik_session";
@@ -444,6 +445,30 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
     return c.json({ personalBests: db.listPersonalBests(account.id) });
   });
 
+  app.get("/api/timer/settings", (c) => {
+    const account = requireAccount(c);
+    return c.json({ settings: db.getTimerSettings(account.id) });
+  });
+
+  app.put("/api/timer/settings", async (c) => {
+    const account = requireAccount(c);
+    const body = await readJson(c);
+    const next: TimerSettingsDto = { ...db.getTimerSettings(account.id) };
+    if (body?.inspectionEnabled !== undefined) {
+      if (typeof body.inspectionEnabled !== "boolean") {
+        throw new ApiError(400, "Inspection setting must be on or off.");
+      }
+      next.inspectionEnabled = body.inspectionEnabled;
+    }
+    if (body?.hideTimer !== undefined) {
+      if (typeof body.hideTimer !== "boolean") {
+        throw new ApiError(400, "Hide timer setting must be on or off.");
+      }
+      next.hideTimer = body.hideTimer;
+    }
+    return c.json({ settings: db.saveTimerSettings(account.id, next, clock()) });
+  });
+
   app.post("/api/solves", async (c) => {
     const account = requireAccount(c);
     const body = await readJson(c);
@@ -456,6 +481,10 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
     if (!isSolveCategory(category)) throw new ApiError(400, "Unknown solve category.");
     const puzzle = body?.puzzle ?? DEFAULT_PUZZLE;
     if (!isPuzzle(puzzle)) throw new ApiError(400, "Unknown puzzle.");
+    const penalty = body?.penalty ?? "none";
+    if (typeof penalty !== "string" || !PENALTIES.has(penalty as Penalty)) {
+      throw new ApiError(400, "Unknown penalty.");
+    }
 
     const session = db.ensureActiveSession(account.id, clock());
     const solve = db.createSolve(
@@ -465,6 +494,7 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
       category as SolveCategory,
       puzzle,
       clock(),
+      penalty as Penalty,
     );
     return c.json({ solve });
   });

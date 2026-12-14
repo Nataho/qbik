@@ -11,6 +11,7 @@ import type {
   SessionSummaryDto,
   SolveCategory,
   SolveDto,
+  TimerSettingsDto,
 } from "../shared/types";
 import { getBasePath } from "./lib/basePath";
 import type { BldEvaluation, BldMode, BldSettings } from "../shared/bld";
@@ -96,6 +97,7 @@ export const api = {
     rawMs: number;
     category: SolveCategory;
     puzzle: Puzzle;
+    penalty?: Penalty;
   }): Promise<{ solve: SolveDto }> {
     return request("/api/solves", {
       method: "POST",
@@ -105,6 +107,17 @@ export const api = {
 
   personalBests(): Promise<{ personalBests: PersonalBestDto[] }> {
     return request("/api/personal-bests");
+  },
+
+  timerSettings(): Promise<{ settings: TimerSettingsDto }> {
+    return request("/api/timer/settings");
+  },
+
+  saveTimerSettings(settings: TimerSettingsDto): Promise<{ settings: TimerSettingsDto }> {
+    return request("/api/timer/settings", {
+      method: "PUT",
+      body: JSON.stringify(settings),
+    });
   },
 
   updatePenalty(solveId: string, penalty: Penalty): Promise<{ solve: SolveDto }> {

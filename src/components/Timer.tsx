@@ -5,14 +5,25 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import {
+  INSPECTION_DNF_MS,
+  INSPECTION_MS,
+  inspectionPenalty,
+  inspectionRemainingSeconds,
+} from "../../shared/inspection";
 import { formatTime } from "../../shared/time";
+import type { Penalty } from "../../shared/types";
 
 type Phase = "idle" | "holding" | "ready" | "running";
+type HoldAction = "inspection" | "solve";
+type InspectionStatus = "inspection" | "plus2" | "dnf";
 
 interface TimerProps {
   scramble: string | null;
   disabled: boolean;
-  onSolve(rawMs: number, scramble: string): void;
+  inspectionEnabled: boolean;
+  hideTimer: boolean;
+  onSolve(rawMs: number, scramble: string, penalty: Penalty): void;
   onRunningChange?(running: boolean): void;
   children?: ReactNode;
 }
@@ -20,11 +31,17 @@ interface TimerProps {
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.isContentEditable) return true;
-  return ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
+  return ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(target.tagName);
 }
 
 function hasOpenDialog(): boolean {
   return Boolean(document.querySelector("dialog[open]"));
+}
+
+function inspectionStatusFor(elapsedMs: number): InspectionStatus {
+  if (elapsedMs > INSPECTION_DNF_MS) return "dnf";
+  if (elapsedMs > INSPECTION_MS) return "plus2";
+  return "inspection";
 }
 
 const HOLD_MS = 500;
@@ -32,12 +49,16 @@ const HOLD_MS = 500;
 export function Timer({
   scramble,
   disabled,
+  inspectionEnabled,
+  hideTimer,
   onSolve,
   onRunningChange,
   children,
 }: TimerProps) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [hasResult, setHasResult] = useState(false);
+  const [inspecting, setInspecting] = useState(false);
+  const [inspectionStatus, setInspectionStatus] = useState<InspectionStatus>("inspection");
   const digitsRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const phaseRef = useRef<Phase>("idle");
@@ -45,7 +66,12 @@ export function Timer({
   const disabledRef = useRef(disabled);
   const holdTimerRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
+  const inspectionRafRef = useRef<number | null>(null);
   const startedAtRef = useRef(0);
+  const inspectionStartedAtRef = useRef(0);
+  const inspectingRef = useRef(false);
+  const inspectionPenaltyRef = useRef<Penalty>("none");
+  const holdActionRef = useRef<HoldAction>("solve");
   const activeScrambleRef = useRef<string | null>(null);
   const keyboardHeldRef = useRef(false);
   const pointerIdRef = useRef<number | null>(null);
@@ -74,6 +100,18 @@ export function Timer({
     digitsRef.current.classList.toggle("timer-digits--long", text.length > 5);
   };
 
+  const writeInspection = (elapsedMs: number) => {
+    if (!digitsRef.current) return;
+    const text =
+      elapsedMs > INSPECTION_DNF_MS
+        ? "DNF"
+        : elapsedMs > INSPECTION_MS
+          ? "+2"
+          : String(inspectionRemainingSeconds(elapsedMs));
+    digitsRef.current.textContent = text;
+    digitsRef.current.classList.toggle("timer-digits--long", text.length > 5);
+  };
+
   const clearHoldTimer = () => {
     if (holdTimerRef.current !== null) {
       window.clearTimeout(holdTimerRef.current);
@@ -88,15 +126,60 @@ export function Timer({
     }
   };
 
+  const cancelInspectionAnimation = () => {
+    if (inspectionRafRef.current !== null) {
+      cancelAnimationFrame(inspectionRafRef.current);
+      inspectionRafRef.current = null;
+    }
+  };
+
   const setRunning = (running: boolean) => {
     runningCallbackRef.current?.(running);
+  };
+
+  const tickInspection = () => {
+    if (!inspectingRef.current) return;
+    const elapsed = performance.now() - inspectionStartedAtRef.current;
+    writeInspection(elapsed);
+    const nextStatus = inspectionStatusFor(elapsed);
+    setInspectionStatus((current) => (current === nextStatus ? current : nextStatus));
+    inspectionRafRef.current = requestAnimationFrame(tickInspection);
+  };
+
+  const startInspection = () => {
+    clearHoldTimer();
+    setHasResult(false);
+    setInspectionStatus("inspection");
+    inspectionStartedAtRef.current = performance.now();
+    inspectionPenaltyRef.current = "none";
+    inspectingRef.current = true;
+    setInspecting(true);
+    setPhaseSafe("idle");
+    writeInspection(0);
+    setRunning(true);
+    cancelInspectionAnimation();
+    inspectionRafRef.current = requestAnimationFrame(tickInspection);
+  };
+
+  const cancelInspection = () => {
+    if (!inspectingRef.current) return;
+    clearHoldTimer();
+    inspectingRef.current = false;
+    setInspecting(false);
+    cancelInspectionAnimation();
+    setInspectionStatus("inspection");
+    inspectionPenaltyRef.current = "none";
+    setRunning(false);
+    setPhaseSafe("idle");
+    setHasResult(false);
+    writeDigits(0);
   };
 
   const cancelHold = () => {
     clearHoldTimer();
     if (phaseRef.current === "holding" || phaseRef.current === "ready") {
       setPhaseSafe("idle");
-      writeDigits(0);
+      if (!inspectingRef.current) writeDigits(0);
     }
   };
 
@@ -105,8 +188,10 @@ export function Timer({
     if (phaseRef.current === "running") return;
     if (phaseRef.current === "holding" || phaseRef.current === "ready") return;
 
+    holdActionRef.current =
+      inspectingRef.current || !inspectionEnabled ? "solve" : "inspection";
     setHasResult(false);
-    writeDigits(0);
+    if (!inspectingRef.current) writeDigits(0);
     setPhaseSafe("holding");
     holdTimerRef.current = window.setTimeout(() => {
       holdTimerRef.current = null;
@@ -116,6 +201,16 @@ export function Timer({
 
   const startTimer = () => {
     clearHoldTimer();
+    const penalty = inspectingRef.current
+      ? inspectionPenalty(performance.now() - inspectionStartedAtRef.current)
+      : "none";
+    inspectionPenaltyRef.current = penalty;
+    if (inspectingRef.current) {
+      inspectingRef.current = false;
+      setInspecting(false);
+      cancelInspectionAnimation();
+    }
+
     activeScrambleRef.current = scrambleRef.current;
     setHasResult(false);
     setRunning(true);
@@ -140,13 +235,16 @@ export function Timer({
     writeDigits(elapsed);
     setHasResult(true);
     const scrambleUsed = activeScrambleRef.current;
+    const penalty = inspectionPenaltyRef.current;
     activeScrambleRef.current = null;
-    if (scrambleUsed) onSolveRef.current(elapsed, scrambleUsed);
+    inspectionPenaltyRef.current = "none";
+    if (scrambleUsed) onSolveRef.current(elapsed, scrambleUsed, penalty);
   };
 
   const finishHold = () => {
     if (phaseRef.current === "ready") {
-      startTimer();
+      if (holdActionRef.current === "inspection") startInspection();
+      else startTimer();
     } else if (phaseRef.current === "holding") {
       cancelHold();
     }
@@ -154,6 +252,16 @@ export function Timer({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code === "Escape") {
+        if (inspectingRef.current) {
+          event.preventDefault();
+          cancelInspection();
+        } else if (phaseRef.current === "holding" || phaseRef.current === "ready") {
+          event.preventDefault();
+          cancelHold();
+        }
+        return;
+      }
       if (event.code !== "Space" || event.repeat) return;
       if (isTypingTarget(event.target) || hasOpenDialog()) return;
       event.preventDefault();
@@ -195,21 +303,17 @@ export function Timer({
   });
 
   useEffect(() => {
-    if (disabled && (phaseRef.current === "holding" || phaseRef.current === "ready")) {
-      cancelHold();
+    if (disabled || !scramble) {
+      if (inspectingRef.current) cancelInspection();
+      if (phaseRef.current === "holding" || phaseRef.current === "ready") cancelHold();
     }
-  }, [disabled]);
-
-  useEffect(() => {
-    if (!scramble && (phaseRef.current === "holding" || phaseRef.current === "ready")) {
-      cancelHold();
-    }
-  }, [scramble]);
+  }, [disabled, scramble]);
 
   useEffect(() => {
     return () => {
       clearHoldTimer();
       cancelAnimation();
+      cancelInspectionAnimation();
     };
   }, []);
 
@@ -252,15 +356,33 @@ export function Timer({
   const status =
     disabled || !scramble
       ? "Waiting for a scramble"
-      : phase === "holding"
-        ? "Keep holding…"
-        : phase === "ready"
-          ? "Release to start"
-          : phase === "running"
-            ? "Tap or press Space to stop"
-            : hasResult
-              ? "Hold to start the next solve"
-              : "Hold Space or press and hold";
+      : phase === "running"
+        ? hideTimer
+          ? "Solving · timer hidden · tap to stop"
+          : "Tap or press Space to stop"
+        : inspecting
+          ? phase === "holding"
+            ? "Keep holding…"
+            : phase === "ready"
+              ? "Release to start the solve"
+              : inspectionStatus === "dnf"
+                ? "Inspection over · DNF · hold to start"
+                : inspectionStatus === "plus2"
+                  ? "Inspection over · +2 · hold to start"
+                  : "Inspection · hold to start the solve"
+          : phase === "holding"
+            ? "Keep holding…"
+            : phase === "ready"
+              ? holdActionRef.current === "inspection"
+                ? "Release to start inspection"
+                : "Release to start"
+              : hasResult
+                ? inspectionEnabled
+                  ? "Hold to start inspection"
+                  : "Hold to start the next solve"
+                : inspectionEnabled
+                  ? "Hold to start inspection"
+                  : "Hold Space or press and hold";
 
   return (
     <div
@@ -274,7 +396,11 @@ export function Timer({
       aria-label="Speedcubing timer. Hold Space or press and hold to start, then tap or press Space to stop."
     >
       <div className="timer-main">
-        <div className="timer-digits" ref={digitsRef} aria-hidden="true">
+        <div
+          className={`timer-digits${hideTimer && phase === "running" ? " timer-digits--hidden" : ""}`}
+          ref={digitsRef}
+          aria-hidden="true"
+        >
           0.00
         </div>
         <div className="timer-status" aria-live="polite">

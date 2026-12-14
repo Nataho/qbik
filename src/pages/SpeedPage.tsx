@@ -16,6 +16,7 @@ import type {
   Puzzle,
   ScrambleDto,
   SolveCategory,
+  TimerSettingsDto,
 } from "../../shared/types";
 
 export function SpeedPage() {
@@ -38,6 +39,10 @@ export function SpeedPage() {
   const [scrambleLoading, setScrambleLoading] = useState(true);
   const [scrambleError, setScrambleError] = useState<string | null>(null);
   const [personalBests, setPersonalBests] = useState<PersonalBestDto[] | null>(null);
+  const [timerSettings, setTimerSettings] = useState<TimerSettingsDto>({
+    inspectionEnabled: true,
+    hideTimer: false,
+  });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
@@ -71,6 +76,15 @@ export function SpeedPage() {
     }
   }, []);
 
+  const loadTimerSettings = useCallback(async () => {
+    try {
+      const response = await api.timerSettings();
+      setTimerSettings(response.settings);
+    } catch {
+      // The timer still works with the defaults.
+    }
+  }, []);
+
   useEffect(() => {
     void loadScramble();
   }, [loadScramble]);
@@ -78,6 +92,28 @@ export function SpeedPage() {
   useEffect(() => {
     void loadPersonalBests();
   }, [loadPersonalBests]);
+
+  useEffect(() => {
+    void loadTimerSettings();
+  }, [loadTimerSettings]);
+
+  const updateTimerSettings = useCallback(
+    (next: TimerSettingsDto) => {
+      const previous = timerSettings;
+      setTimerSettings(next);
+      void api
+        .saveTimerSettings(next)
+        .then(({ settings }) => setTimerSettings(settings))
+        .catch((error) => {
+          setTimerSettings(previous);
+          toast.show(
+            error instanceof Error ? error.message : "Could not save the timer settings.",
+            "error",
+          );
+        });
+    },
+    [timerSettings, toast],
+  );
 
   useEffect(() => {
     if (selectedId && solves.some((solve) => solve.id === selectedId)) return;
@@ -92,12 +128,12 @@ export function SpeedPage() {
     : null;
 
   const handleSolve = useCallback(
-    (rawMs: number, scrambleText: string) => {
+    (rawMs: number, scrambleText: string, penalty: Penalty) => {
       const solvePuzzle = scramble?.puzzle ?? puzzle;
       void loadScramble();
       setSaving(true);
       void api
-        .createSolve({ scramble: scrambleText, rawMs, category, puzzle: solvePuzzle })
+        .createSolve({ scramble: scrambleText, rawMs, category, puzzle: solvePuzzle, penalty })
         .then(({ solve }) => {
           addSolve(solve);
           setSelectedId(solve.id);
@@ -171,6 +207,8 @@ export function SpeedPage() {
   ).length;
   const personalBest =
     personalBests?.find((best) => best.category === category && best.puzzle === puzzle) ?? null;
+  const inspectionEnabled =
+    timerSettings.inspectionEnabled && category !== "blindfolded";
   const previousSessionName = currentSession?.name ?? "This session";
 
   return (
@@ -180,6 +218,8 @@ export function SpeedPage() {
           key={currentSession?.id ?? "session"}
           scramble={scramble?.scramble ?? null}
           disabled={!scramble || scrambleLoading || Boolean(scrambleError) || resetOpen}
+          inspectionEnabled={inspectionEnabled}
+          hideTimer={timerSettings.hideTimer}
           onSolve={handleSolve}
           onRunningChange={setRunning}
         >
@@ -208,6 +248,14 @@ export function SpeedPage() {
             personalBest={personalBest}
             onCategoryChange={setCategory}
             onPuzzleChange={setPuzzle}
+            inspectionEnabled={timerSettings.inspectionEnabled}
+            hideTimer={timerSettings.hideTimer}
+            onInspectionChange={(inspectionEnabled) =>
+              updateTimerSettings({ ...timerSettings, inspectionEnabled })
+            }
+            onHideTimerChange={(hideTimer) =>
+              updateTimerSettings({ ...timerSettings, hideTimer })
+            }
             disabled={running || saving || resetBusy}
           />
         </div>
