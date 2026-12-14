@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { useApp } from "../AppContext";
 import { CubeMark } from "./icons";
@@ -10,6 +11,11 @@ const NAV_ITEMS = [
   { to: "/account", label: "Account", accent: "orange", end: false },
 ] as const;
 
+function releasePointerFocus(event: MouseEvent<HTMLAnchorElement>) {
+  // Pointer clicks leave focus on the nav link; clear it so Space goes to the timer.
+  if (event.detail > 0) event.currentTarget.blur();
+}
+
 export function Header() {
   const { me, currentSession, solves } = useApp();
   const displayName = me?.kind === "user" ? me.username : "Guest";
@@ -19,7 +25,7 @@ export function Header() {
   return (
     <header className="app-header">
       <div className="header-left">
-        <Link to="/" className="brand" aria-label="Qbik home">
+        <Link to="/" className="brand" aria-label="Qbik home" onClick={releasePointerFocus}>
           <CubeMark />
           <span className="brand-word">QBIK</span>
         </Link>
@@ -38,6 +44,7 @@ export function Header() {
             key={item.to}
             to={item.to}
             end={item.end}
+            onClick={releasePointerFocus}
             className={({ isActive }) =>
               `nav-chip nav-chip--${item.accent}${isActive ? " is-active" : ""}`
             }
@@ -48,7 +55,12 @@ export function Header() {
         ))}
       </nav>
 
-      <Link to="/account" className="account-chip" aria-label={`Account: ${displayName}`}>
+      <Link
+        to="/account"
+        className="account-chip"
+        aria-label={`Account: ${displayName}`}
+        onClick={releasePointerFocus}
+      >
         <span className={`account-avatar${me?.kind === "guest" ? " account-avatar--guest" : ""}`}>
           {me?.kind === "user" ? initial : "G"}
         </span>
