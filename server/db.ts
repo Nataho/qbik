@@ -17,7 +17,7 @@ import type {
 } from "../shared/types";
 import { faceletStringToFacelets } from "../shared/cube";
 import { computeStats } from "../shared/stats";
-import { PUZZLES, SOLVE_CATEGORIES } from "../shared/events";
+import { DEFAULT_CATEGORY, DEFAULT_PUZZLE, PUZZLES, SOLVE_CATEGORIES } from "../shared/events";
 import {
   DEFAULT_BLD_SETTINGS,
   validateBldSettings,
@@ -52,6 +52,8 @@ export interface SessionRow {
   id: string;
   account_id: string;
   name: string;
+  category: SolveCategory;
+  puzzle: Puzzle;
   started_at: number;
   ended_at: number | null;
 }
@@ -80,6 +82,8 @@ interface PersonalBestRow {
 interface SessionSummaryRow {
   id: string;
   name: string;
+  category: SolveCategory;
+  puzzle: Puzzle;
   started_at: number;
   ended_at: number | null;
   solve_count: number;
@@ -145,6 +149,8 @@ CREATE TABLE IF NOT EXISTS solve_sessions (
   id TEXT PRIMARY KEY,
   account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'random',
+  puzzle TEXT NOT NULL DEFAULT '3x3',
   started_at INTEGER NOT NULL,
   ended_at INTEGER
 );
@@ -226,6 +232,7 @@ export class QbikDb {
     this.db.exec("PRAGMA busy_timeout = 5000");
     this.db.exec(SCHEMA);
     this.migrateSolveTags();
+    this.migrateSessionTags();
   }
 
   private migrateSolveTags(): void {
@@ -235,6 +242,37 @@ export class QbikDb {
     }
     if (!columns.some((column) => column.name === "puzzle")) {
       this.db.exec("ALTER TABLE solves ADD COLUMN puzzle TEXT NOT NULL DEFAULT '3x3'");
+    }
+  }
+
+  private migrateSessionTags(): void {
+    const columns = this.db.prepare("PRAGMA table_info(solve_sessions)").all() as { name: string }[];
+    let added = false;
+    if (!columns.some((column) => column.name === "category")) {
+      this.db.exec("ALTER TABLE solve_sessions ADD COLUMN category TEXT NOT NULL DEFAULT 'random'");
+      added = true;
+    }
+    if (!columns.some((column) => column.name === "puzzle")) {
+      this.db.exec("ALTER TABLE solve_sessions ADD COLUMN puzzle TEXT NOT NULL DEFAULT '3x3'");
+      added = true;
+    }
+    if (added) {
+      // Legacy sessions could mix categories and cubes. Tag them with their latest solve.
+      this.db.exec(`
+        UPDATE solve_sessions
+        SET category = COALESCE(
+              (SELECT s.category FROM solves s
+               WHERE s.session_id = solve_sessions.id
+               ORDER BY s.created_at DESC, s.rowid DESC LIMIT 1),
+              category
+            ),
+            puzzle = COALESCE(
+              (SELECT s.puzzle FROM solves s
+               WHERE s.session_id = solve_sessions.id
+               ORDER BY s.created_at DESC, s.rowid DESC LIMIT 1),
+              puzzle
+            )
+      `);
     }
   }
 
@@ -405,17 +443,28 @@ export class QbikDb {
     const id = crypto.randomUUID();
     this.db
       .prepare(
-        `INSERT INTO solve_sessions (id, account_id, name, started_at, ended_at)
-         VALUES (?, ?, ?, ?, NULL)`,
+        `INSERT INTO solve_sessions
+          (id, account_id, name, category, puzzle, started_at, ended_at)
+         VALUES (?, ?, ?, ?, ?, ?, NULL)`,
       )
-      .run(id, accountId, `Session ${count + 1}`, now);
+      .run(id, accountId, `Session ${count + 1}`, DEFAULT_CATEGORY, DEFAULT_PUZZLE, now);
     return this.getSession(id)!;
   }
 
-  resetActiveSession(accountId: string, now: number): SessionRow {
+  resetActiveSession(
+    accountId: string,
+    now: number,
+    category: SolveCategory = DEFAULT_CATEGORY,
+    puzzle: Puzzle = DEFAULT_PUZZLE,
+  ): SessionRow {
     const current = this.ensureActiveSession(accountId, now);
     const solveCount = this.count("SELECT COUNT(*) AS count FROM solves WHERE session_id = ?", current.id);
-    if (solveCount === 0) return current;
+    if (solveCount === 0) {
+      this.db
+        .prepare("UPDATE solve_sessions SET category = ?, puzzle = ? WHERE id = ?")
+        .run(category, puzzle, current.id);
+      return this.getSession(current.id)!;
+    }
 
     const sessionCount = this.count(
       "SELECT COUNT(*) AS count FROM solve_sessions WHERE account_id = ?",
@@ -427,10 +476,11 @@ export class QbikDb {
       this.db.prepare("UPDATE solve_sessions SET ended_at = ? WHERE id = ?").run(now, current.id);
       this.db
         .prepare(
-          `INSERT INTO solve_sessions (id, account_id, name, started_at, ended_at)
-           VALUES (?, ?, ?, ?, NULL)`,
+          `INSERT INTO solve_sessions
+            (id, account_id, name, category, puzzle, started_at, ended_at)
+           VALUES (?, ?, ?, ?, ?, ?, NULL)`,
         )
-        .run(newId, accountId, `Session ${sessionCount + 1}`, now);
+        .run(newId, accountId, `Session ${sessionCount + 1}`, category, puzzle, now);
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");
@@ -460,6 +510,8 @@ export class QbikDb {
     return {
       id: session.id,
       name: session.name,
+      category: session.category,
+      puzzle: session.puzzle,
       startedAt: session.started_at,
       solveCount: this.count("SELECT COUNT(*) AS count FROM solves WHERE session_id = ?", session.id),
     };
@@ -471,6 +523,8 @@ export class QbikDb {
         `SELECT
            ss.id,
            ss.name,
+           ss.category,
+           ss.puzzle,
            ss.started_at,
            ss.ended_at,
            COUNT(s.id) AS solve_count,
@@ -542,6 +596,8 @@ export class QbikDb {
     return rows.map((row) => ({
       id: row.id,
       name: row.name,
+      category: row.category,
+      puzzle: row.puzzle,
       startedAt: row.started_at,
       endedAt: row.ended_at,
       solveCount: Number(row.solve_count ?? 0),

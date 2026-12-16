@@ -20,6 +20,7 @@ Built for [Homedroid](https://github.com/sudiptacmd/homedroid): one Node process
 - Session history page, ready for the later 3D replay work
 - **Find a scramble** page: draw or paste a cube state, get a near-optimal solution and a scramble that recreates it
 - **Old Pochmann trainer** page: check edge and corner memos against a scramble, with a labelled net, letter-by-letter feedback, and an optional blind practice timer
+- Session setup modal with category icons and spinning 3D cube pickers, fixed per session
 - Category and cube tags on every solve, with per-category session stats and all-time personal bests
 - 15-second inspection with WCA penalties, plus an optional hidden running timer
 - Saved example scrambles with names, private to each account
@@ -76,24 +77,30 @@ Passwords are hashed with Node's `scrypt`. Login attempts are rate-limited.
 
 A reset does not delete solves. It closes the current session and creates the next one. Stats and the timer list start fresh, and the old session stays on the History page. Session and solve timestamps are stored in UTC.
 
+Every session has a fixed **category** and **cube**, chosen when you reset. The **Reset session** button and the category/cube buttons in the Stats panel open the same setup modal. It shows a category icon tile and a spinning 3D cube tile; tapping either opens its picker in the same modal. Starting a session with an empty current session updates that session in place; a session with solves is archived first. The server assigns every new solve the active session's category and cube, so they cannot drift mid-session. Existing sessions migrate to the category and cube of their latest solve.
+
 ## Categories and puzzles
 
-Every solve is tagged with a **category** and a **cube**:
+Every session and solve is tagged with a **category** and a **cube**:
 
 - Categories: `Speedsolve`, `Random`, `One hand`, `Blindfolded`
 - Cubes: `3x3`, `2x2`, `4x4`, `5x5`, `6x6`, `7x7`
 
-The default is `Random · 3x3`; solves from before this feature migrate to that tag. The category and cube selectors are in the stats panel on the timer page. Changing the cube loads that puzzle's official scramble. 3x3 keeps the cube net; the larger puzzles show the scramble text and a cube-size badge.
+The default is `Random · 3x3`. Changing the session's cube loads that puzzle's official scramble. 3x3 keeps the cube net; the larger puzzles show the scramble text and a cube-size badge.
 
-For each category + cube pair, the timer page shows:
+For the active session's category + cube, the timer page shows:
 
 - All-time PB and all-time average across every session
 - Best Ao5 and best Ao12 in the current session
 - Current-session average and best single
 
-The History page adds a per-session breakdown for every category + cube in that session, plus an all-time personal-bests table. Averages use the same trimmed WCA rules and DNF/+2 handling as the rest of the timer.
+The History page adds a per-session breakdown, plus an all-time personal-bests table. Averages use the same trimmed WCA rules and DNF/+2 handling as the rest of the timer.
 
 The `Blindfolded` category records timed BLD solves on the timer. The Old Pochmann trainer stays a practice checker and does not log solves.
+
+### PB colours
+
+When a solve beats your existing all-time PB for its category + cube, the stopped timer digits and glow turn gold until the next attempt starts. The first valid solve only sets the PB and does not trigger the gold state. In the Times panel, only the time text is coloured: gold for the all-time PB solve, green for the session best, with gold taking priority. The Stats panel shows PB in gold and Session best in green. `+2` keeps its yellow colour and `+` suffix so it stays distinct from gold.
 
 ## Inspection and hidden timer
 

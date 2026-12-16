@@ -35,12 +35,7 @@ import {
   type BldMode,
   type BldSettings,
 } from "../shared/bld";
-import {
-  DEFAULT_CATEGORY,
-  DEFAULT_PUZZLE,
-  isPuzzle,
-  isSolveCategory,
-} from "../shared/events";
+import { DEFAULT_PUZZLE, isPuzzle, isSolveCategory } from "../shared/events";
 import type {
   AuthResponseDto,
   BootstrapDto,
@@ -48,7 +43,6 @@ import type {
   Penalty,
   Puzzle,
   ScrambleDto,
-  SolveCategory,
   TimerSettingsDto,
 } from "../shared/types";
 
@@ -424,9 +418,15 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
     return c.json({ solves: db.listSolves(session.id) });
   });
 
-  app.post("/api/sessions/reset", (c) => {
+  app.post("/api/sessions/reset", async (c) => {
     const account = requireAccount(c);
-    const session = db.resetActiveSession(account.id, clock());
+    const body = await readJson(c);
+    const current = db.ensureActiveSession(account.id, clock());
+    const category = body?.category ?? current.category;
+    if (!isSolveCategory(category)) throw new ApiError(400, "Unknown solve category.");
+    const puzzle = body?.puzzle ?? current.puzzle;
+    if (!isPuzzle(puzzle)) throw new ApiError(400, "Unknown puzzle.");
+    const session = db.resetActiveSession(account.id, clock(), category, puzzle);
     return c.json({
       currentSession: db.currentSessionDto(session),
       solves: db.listSolves(session.id),
@@ -477,10 +477,6 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
     if (typeof rawMs !== "number" || !Number.isFinite(rawMs) || rawMs < 0 || rawMs > 60 * 60 * 1000) {
       throw new ApiError(400, "That solve time is not valid.");
     }
-    const category = body?.category ?? DEFAULT_CATEGORY;
-    if (!isSolveCategory(category)) throw new ApiError(400, "Unknown solve category.");
-    const puzzle = body?.puzzle ?? DEFAULT_PUZZLE;
-    if (!isPuzzle(puzzle)) throw new ApiError(400, "Unknown puzzle.");
     const penalty = body?.penalty ?? "none";
     if (typeof penalty !== "string" || !PENALTIES.has(penalty as Penalty)) {
       throw new ApiError(400, "Unknown penalty.");
@@ -491,8 +487,8 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
       session.id,
       scramble,
       Math.round(rawMs),
-      category as SolveCategory,
-      puzzle,
+      session.category,
+      session.puzzle,
       clock(),
       penalty as Penalty,
     );

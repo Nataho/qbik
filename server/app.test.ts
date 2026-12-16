@@ -306,19 +306,27 @@ describe("Qbik API", () => {
     expect(stolen.status).toBe(404);
   });
 
-  it("tags solves by category and puzzle and summarizes each group", async () => {
+  it("locks solves to the session category and puzzle and summarizes each session", async () => {
     const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
     const cookie = cookieFrom(guest);
 
+    const setSession = async (category: string, puzzle: string) => {
+      const reset = await jsonRequest(app, "/api/sessions/reset", {
+        method: "POST",
+        cookie,
+        body: JSON.stringify({ category, puzzle }),
+      });
+      expect(reset.status).toBe(200);
+    };
+
+    await setSession("speedsolve", "3x3");
     const inputs = [
-      { category: "speedsolve", puzzle: "3x3", rawMs: 10_000 },
-      { category: "speedsolve", puzzle: "3x3", rawMs: 11_000 },
-      { category: "speedsolve", puzzle: "3x3", rawMs: 12_000 },
-      { category: "speedsolve", puzzle: "3x3", rawMs: 13_000 },
-      { category: "speedsolve", puzzle: "3x3", rawMs: 14_000 },
-      { category: "speedsolve", puzzle: "3x3", rawMs: 15_000 },
-      { category: "one-hand", puzzle: "3x3", rawMs: 20_000 },
-      { category: "random", puzzle: "4x4", rawMs: 40_000 },
+      { rawMs: 10_000 },
+      { rawMs: 11_000 },
+      { rawMs: 12_000 },
+      { rawMs: 13_000 },
+      { rawMs: 14_000 },
+      { rawMs: 15_000 },
     ];
     for (const input of inputs) {
       const created = await jsonRequest(app, "/api/solves", {
@@ -328,13 +336,42 @@ describe("Qbik API", () => {
       });
       expect(created.status).toBe(200);
       const body = (await created.json()) as { solve: { category: string; puzzle: string } };
-      expect(body.solve.category).toBe(input.category);
-      expect(body.solve.puzzle).toBe(input.puzzle);
+      expect(body.solve.category).toBe("speedsolve");
+      expect(body.solve.puzzle).toBe("3x3");
     }
+
+    await setSession("one-hand", "3x3");
+    const oneHand = await jsonRequest(app, "/api/solves", {
+      method: "POST",
+      cookie,
+      body: JSON.stringify({ scramble: fakeScramble.scramble, rawMs: 20_000 }),
+    });
+    expect(((await oneHand.json()) as { solve: { category: string } }).solve.category).toBe(
+      "one-hand",
+    );
+
+    await setSession("random", "4x4");
+    // A stale client cannot override the session setup.
+    const fourByFour = await jsonRequest(app, "/api/solves", {
+      method: "POST",
+      cookie,
+      body: JSON.stringify({
+        scramble: fakeScramble.scramble,
+        rawMs: 40_000,
+        category: "feet",
+        puzzle: "9x9",
+      }),
+    });
+    const fourBody = (await fourByFour.json()) as { solve: { category: string; puzzle: string } };
+    expect(fourBody.solve.category).toBe("random");
+    expect(fourBody.solve.puzzle).toBe("4x4");
 
     const sessions = await jsonRequest(app, "/api/sessions", { cookie });
     const sessionBody = (await sessions.json()) as {
       sessions: {
+        name: string;
+        category: string;
+        puzzle: string;
         categories: {
           category: string;
           puzzle: string;
@@ -346,7 +383,17 @@ describe("Qbik API", () => {
         }[];
       }[];
     };
-    const categories = sessionBody.sessions[0]!.categories;
+    expect(sessionBody.sessions.map((session) => session.category)).toEqual([
+      "random",
+      "one-hand",
+      "speedsolve",
+    ]);
+    expect(sessionBody.sessions.map((session) => session.puzzle)).toEqual([
+      "4x4",
+      "3x3",
+      "3x3",
+    ]);
+    const categories = sessionBody.sessions[2]!.categories;
     const speedsolve = categories.find(
       (entry) => entry.category === "speedsolve" && entry.puzzle === "3x3",
     )!;
@@ -355,12 +402,6 @@ describe("Qbik API", () => {
     expect(speedsolve.bestAo5).toBe(12_000);
     expect(speedsolve.bestAo12).toBeNull();
     expect(speedsolve.meanMs).toBe(12_500);
-    expect(
-      categories.some((entry) => entry.category === "one-hand" && entry.puzzle === "3x3"),
-    ).toBe(true);
-    expect(
-      categories.some((entry) => entry.category === "random" && entry.puzzle === "4x4"),
-    ).toBe(true);
 
     const bests = await jsonRequest(app, "/api/personal-bests", { cookie });
     const bestBody = (await bests.json()) as {
@@ -380,39 +421,56 @@ describe("Qbik API", () => {
     expect(speedBest.solveCount).toBe(6);
   });
 
-  it("defaults tags for old clients and rejects unknown tags", async () => {
+  it("defaults a new session to Random 3x3 and validates reset setup", async () => {
     const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
     const cookie = cookieFrom(guest);
+
+    const bootstrap = await jsonRequest(app, "/api/bootstrap", { cookie });
+    const bootstrapBody = (await bootstrap.json()) as {
+      currentSession: { name: string; category: string; puzzle: string };
+    };
+    expect(bootstrapBody.currentSession).toMatchObject({
+      name: "Session 1",
+      category: "random",
+      puzzle: "3x3",
+    });
+
+    // An empty session switches its setup in place without advancing the name.
+    const switched = await jsonRequest(app, "/api/sessions/reset", {
+      method: "POST",
+      cookie,
+      body: JSON.stringify({ category: "one-hand", puzzle: "2x2" }),
+    });
+    expect(switched.status).toBe(200);
+    const switchedBody = (await switched.json()) as {
+      currentSession: { name: string; category: string; puzzle: string };
+    };
+    expect(switchedBody.currentSession).toMatchObject({
+      name: "Session 1",
+      category: "one-hand",
+      puzzle: "2x2",
+    });
 
     const created = await jsonRequest(app, "/api/solves", {
       method: "POST",
       cookie,
       body: JSON.stringify({ scramble: fakeScramble.scramble, rawMs: 9_000 }),
     });
-    expect(created.status).toBe(200);
     const body = (await created.json()) as { solve: { category: string; puzzle: string } };
-    expect(body.solve.category).toBe("random");
-    expect(body.solve.puzzle).toBe("3x3");
+    expect(body.solve.category).toBe("one-hand");
+    expect(body.solve.puzzle).toBe("2x2");
 
-    const badCategory = await jsonRequest(app, "/api/solves", {
+    const badCategory = await jsonRequest(app, "/api/sessions/reset", {
       method: "POST",
       cookie,
-      body: JSON.stringify({
-        scramble: fakeScramble.scramble,
-        rawMs: 9_000,
-        category: "feet",
-      }),
+      body: JSON.stringify({ category: "feet", puzzle: "3x3" }),
     });
     expect(badCategory.status).toBe(400);
 
-    const badPuzzle = await jsonRequest(app, "/api/solves", {
+    const badPuzzle = await jsonRequest(app, "/api/sessions/reset", {
       method: "POST",
       cookie,
-      body: JSON.stringify({
-        scramble: fakeScramble.scramble,
-        rawMs: 9_000,
-        puzzle: "9x9",
-      }),
+      body: JSON.stringify({ category: "random", puzzle: "9x9" }),
     });
     expect(badPuzzle.status).toBe(400);
   });

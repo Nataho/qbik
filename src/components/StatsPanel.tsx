@@ -1,11 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  CATEGORY_LABELS,
-  PUZZLES,
-  PUZZLE_LABELS,
-  SOLVE_CATEGORIES,
-} from "../../shared/events";
+import { CATEGORY_LABELS, PUZZLE_LABELS } from "../../shared/events";
 import { formatStat } from "../../shared/time";
 import type {
   PersonalBestDto,
@@ -15,6 +10,7 @@ import type {
   StatsDto,
 } from "../../shared/types";
 import { ArrowRightIcon, CloseIcon, SettingsIcon } from "./icons";
+import { CategoryIcon, Cube3D } from "./SessionVisuals";
 
 interface StatsPanelProps {
   stats: StatsDto;
@@ -22,8 +18,7 @@ interface StatsPanelProps {
   category: SolveCategory;
   puzzle: Puzzle;
   personalBest: PersonalBestDto | null;
-  onCategoryChange(category: SolveCategory): void;
-  onPuzzleChange(puzzle: Puzzle): void;
+  onNewSession(): void;
   inspectionEnabled: boolean;
   hideTimer: boolean;
   onInspectionChange(enabled: boolean): void;
@@ -43,8 +38,7 @@ export function StatsPanel({
   category,
   puzzle,
   personalBest,
-  onCategoryChange,
-  onPuzzleChange,
+  onNewSession,
   inspectionEnabled,
   hideTimer,
   onInspectionChange,
@@ -141,35 +135,33 @@ export function StatsPanel({
         </div>
       </div>
 
-      <div className="stats-controls">
-        <label className="stats-control">
-          <span>Category</span>
-          <select
-            value={category}
-            onChange={(event) => onCategoryChange(event.target.value as SolveCategory)}
-            disabled={disabled}
-          >
-            {SOLVE_CATEGORIES.map((value) => (
-              <option key={value} value={value}>
-                {CATEGORY_LABELS[value]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="stats-control">
-          <span>Cube</span>
-          <select
-            value={puzzle}
-            onChange={(event) => onPuzzleChange(event.target.value as Puzzle)}
-            disabled={disabled}
-          >
-            {PUZZLES.map((value) => (
-              <option key={value} value={value}>
-                {PUZZLE_LABELS[value]}
-              </option>
-            ))}
-          </select>
-        </label>
+      <div className="session-setup-buttons">
+        <button
+          type="button"
+          className="session-setup-button"
+          onClick={onNewSession}
+          disabled={disabled}
+          title="Start a new session with a different category or cube"
+        >
+          <CategoryIcon category={category} size={20} />
+          <span className="session-setup-button-copy">
+            <small>Category</small>
+            <strong>{CATEGORY_LABELS[category]}</strong>
+          </span>
+        </button>
+        <button
+          type="button"
+          className="session-setup-button session-setup-button--cube"
+          onClick={onNewSession}
+          disabled={disabled}
+          title="Start a new session with a different category or cube"
+        >
+          <Cube3D puzzle={puzzle} size="sm" />
+          <span className="session-setup-button-copy">
+            <small>Cube</small>
+            <strong>{PUZZLE_LABELS[puzzle]}</strong>
+          </span>
+        </button>
       </div>
 
       <div className="stats-grid">
@@ -177,7 +169,13 @@ export function StatsPanel({
           const isDnf = row.value === "dnf";
           return (
             <div
-              className={`stat-row${row.key === "pb" ? " stat-row--best" : ""}`}
+              className={`stat-row${
+                row.key === "pb"
+                  ? " stat-row--pb"
+                  : row.key === "sessionBest"
+                    ? " stat-row--session-best"
+                    : ""
+              }`}
               key={row.key}
             >
               <span className="stat-label">{row.label}</span>

@@ -1,12 +1,14 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { CATEGORY_LABELS, PUZZLE_LABELS } from "../../shared/events";
-import type { CurrentSessionDto, SolveDto } from "../../shared/types";
+import { computeSolveHighlights } from "../../shared/highlights";
+import type { CurrentSessionDto, PersonalBestDto, SolveDto } from "../../shared/types";
 import { formatDateTime, formatSolve } from "../../shared/time";
 import { TrashIcon } from "./icons";
 
 interface TimesPanelProps {
   session: CurrentSessionDto | null;
   solves: SolveDto[];
+  personalBests: PersonalBestDto[] | null;
   selectedId: string | null;
   onSelect(id: string): void;
   onDelete(id: string): void;
@@ -16,6 +18,7 @@ interface TimesPanelProps {
 export function TimesPanel({
   session,
   solves,
+  personalBests,
   selectedId,
   onSelect,
   onDelete,
@@ -23,6 +26,10 @@ export function TimesPanel({
 }: TimesPanelProps) {
   const listRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
+  const highlights = useMemo(
+    () => computeSolveHighlights(solves, personalBests),
+    [solves, personalBests],
+  );
 
   useEffect(() => {
     const list = listRef.current;
@@ -79,7 +86,15 @@ export function TimesPanel({
                 title={`${formatDateTime(solve.createdAt)} · ${CATEGORY_LABELS[solve.category]} · ${PUZZLE_LABELS[solve.puzzle]} · ${solve.scramble}`}
               >
                 <span className="solve-index">{index + 1}</span>
-                <span className={`solve-time solve-time--${solve.penalty}`}>
+                <span
+                  className={`solve-time solve-time--${solve.penalty}${
+                    highlights[solve.id] === "pb"
+                      ? " solve-time--pb"
+                      : highlights[solve.id] === "session-best"
+                        ? " solve-time--session-best"
+                        : ""
+                  }`}
+                >
                   {formatSolve(solve)}
                 </span>
                 <span className="solve-tags">

@@ -37,6 +37,8 @@ export interface MeDto {
 export interface CurrentSessionDto {
   id: string;
   name: string;
+  category: SolveCategory;
+  puzzle: Puzzle;
   startedAt: number;
   solveCount: number;
 }
@@ -55,6 +57,8 @@ export interface SessionCategorySummaryDto {
 export interface SessionSummaryDto {
   id: string;
   name: string;
+  category: SolveCategory;
+  puzzle: Puzzle;
   startedAt: number;
   endedAt: number | null;
   solveCount: number;

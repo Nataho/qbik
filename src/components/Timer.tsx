@@ -23,6 +23,7 @@ interface TimerProps {
   disabled: boolean;
   inspectionEnabled: boolean;
   hideTimer: boolean;
+  pbHighlight?: boolean;
   onSolve(rawMs: number, scramble: string, penalty: Penalty): void;
   onRunningChange?(running: boolean): void;
   children?: ReactNode;
@@ -51,6 +52,7 @@ export function Timer({
   disabled,
   inspectionEnabled,
   hideTimer,
+  pbHighlight = false,
   onSolve,
   onRunningChange,
   children,
@@ -353,8 +355,13 @@ export function Timer({
     cancelHold();
   };
 
+  const showPb = pbHighlight && hasResult && !inspecting;
   const status =
-    disabled || !scramble
+    showPb
+      ? inspectionEnabled
+        ? "New personal best · hold to start inspection"
+        : "New personal best · hold to start the next solve"
+      : disabled || !scramble
       ? "Waiting for a scramble"
       : phase === "running"
         ? hideTimer
@@ -387,7 +394,9 @@ export function Timer({
   return (
     <div
       ref={stageRef}
-      className={`timer-stage timer-stage--${phase}${hasResult ? " timer-stage--result" : ""}`}
+      className={`timer-stage timer-stage--${phase}${hasResult ? " timer-stage--result" : ""}${
+        showPb ? " timer-stage--pb" : ""
+      }`}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}

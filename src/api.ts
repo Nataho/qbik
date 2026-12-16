@@ -95,8 +95,6 @@ export const api = {
   createSolve(input: {
     scramble: string;
     rawMs: number;
-    category: SolveCategory;
-    puzzle: Puzzle;
     penalty?: Penalty;
   }): Promise<{ solve: SolveDto }> {
     return request("/api/solves", {
@@ -133,8 +131,11 @@ export const api = {
     });
   },
 
-  resetSession(): Promise<SessionResetResponseDto> {
-    return request("/api/sessions/reset", { method: "POST" });
+  resetSession(input: { category: SolveCategory; puzzle: Puzzle }): Promise<SessionResetResponseDto> {
+    return request("/api/sessions/reset", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
   },
 
   sessions(): Promise<{ sessions: SessionSummaryDto[] }> {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { Spinner, ArrowRightIcon, CubeMark } from "../components/icons";
+import { CategoryIcon, Cube3D } from "../components/SessionVisuals";
 import { CATEGORY_LABELS, PUZZLE_LABELS } from "../../shared/events";
 import { formatDateRange, formatStat } from "../../shared/time";
 import type { PersonalBestDto, SessionSummaryDto } from "../../shared/types";
@@ -117,6 +118,16 @@ export function HistoryPage() {
                   </div>
                   <h2>{session.name}</h2>
                   <p>{formatDateRange(session.startedAt, session.endedAt)}</p>
+                  <div className="history-session-setup">
+                    <span className="history-session-tag">
+                      <CategoryIcon category={session.category} size={15} />
+                      {CATEGORY_LABELS[session.category]}
+                    </span>
+                    <span className="history-session-tag">
+                      <Cube3D puzzle={session.puzzle} size="xs" spin={false} />
+                      {PUZZLE_LABELS[session.puzzle]}
+                    </span>
+                  </div>
                 </div>
                 <span className="history-count">{session.solveCount}</span>
               </div>
