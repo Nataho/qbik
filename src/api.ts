@@ -1,4 +1,5 @@
 import type {
+  AverageType,
   AuthResponseDto,
   BootstrapDto,
   CurrentSessionDto,
@@ -133,7 +134,11 @@ export const api = {
     });
   },
 
-  resetSession(input: { category: SolveCategory; puzzle: Puzzle }): Promise<SessionResetResponseDto> {
+  resetSession(input: {
+    category: SolveCategory;
+    puzzle: Puzzle;
+    averageType: AverageType;
+  }): Promise<SessionResetResponseDto> {
     return request("/api/sessions/reset", {
       method: "POST",
       body: JSON.stringify(input),

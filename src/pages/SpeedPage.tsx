@@ -11,10 +11,17 @@ import { Timer } from "../components/Timer";
 import { TimesPanel } from "../components/TimesPanel";
 import { useToast } from "../components/ToastProvider";
 import { CubeMark } from "../components/icons";
-import { CATEGORY_LABELS, DEFAULT_CATEGORY, DEFAULT_PUZZLE, PUZZLE_LABELS } from "../../shared/events";
+import {
+  AVERAGE_LABELS,
+  CATEGORY_LABELS,
+  DEFAULT_CATEGORY,
+  DEFAULT_PUZZLE,
+  PUZZLE_LABELS,
+} from "../../shared/events";
 import { computeSolveHighlights } from "../../shared/highlights";
 import { computeStatsFor, effectiveMs } from "../../shared/stats";
 import type {
+  AverageType,
   Penalty,
   PersonalBestDto,
   Puzzle,
@@ -36,6 +43,7 @@ export function SpeedPage() {
 
   const category: SolveCategory = currentSession?.category ?? DEFAULT_CATEGORY;
   const puzzle: Puzzle = currentSession?.puzzle ?? DEFAULT_PUZZLE;
+  const averageType: AverageType = currentSession?.averageType ?? "ao5";
   const [scramble, setScramble] = useState<ScrambleDto | null>(null);
   const [scrambleLoading, setScrambleLoading] = useState(false);
   const [scrambleError, setScrambleError] = useState<string | null>(null);
@@ -214,17 +222,17 @@ export function SpeedPage() {
   );
 
   const startSession = useCallback(
-    (nextCategory: SolveCategory, nextPuzzle: Puzzle) => {
+    (nextCategory: SolveCategory, nextPuzzle: Puzzle, nextAverageType: AverageType) => {
       setSessionBusy(true);
       void api
-        .resetSession({ category: nextCategory, puzzle: nextPuzzle })
+        .resetSession({ category: nextCategory, puzzle: nextPuzzle, averageType: nextAverageType })
         .then(({ currentSession: nextSession, solves: nextSolves }) => {
           applySession(nextSession, nextSolves);
           setSelectedId(null);
           setPbCelebration(false);
           setSessionSetupOpen(false);
           toast.show(
-            `${nextSession.name} started · ${CATEGORY_LABELS[nextCategory]} ${PUZZLE_LABELS[nextPuzzle]}.`,
+            `${nextSession.name} started · ${CATEGORY_LABELS[nextCategory]} ${PUZZLE_LABELS[nextPuzzle]} ${AVERAGE_LABELS[nextAverageType]}.`,
             "success",
           );
         })
@@ -311,6 +319,7 @@ export function SpeedPage() {
             solveCount={categorySolveCount}
             category={category}
             puzzle={puzzle}
+            averageType={averageType}
             session={currentSession}
             personalBest={personalBest}
             pbInSession={pbInSession}
@@ -355,6 +364,7 @@ export function SpeedPage() {
         busy={sessionBusy}
         initialCategory={category}
         initialPuzzle={puzzle}
+        initialAverageType={averageType}
         currentSessionName={currentSession?.name}
         currentSolveCount={solveCount}
         onConfirm={startSession}

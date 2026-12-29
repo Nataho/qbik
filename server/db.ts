@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type {
+  AverageType,
   CurrentSessionDto,
   FaceName,
   MeDto,
@@ -56,6 +57,7 @@ export interface SessionRow {
   category: SolveCategory;
   puzzle: Puzzle;
   status: SessionStatus;
+  average_type: AverageType;
   started_at: number;
   ended_at: number | null;
 }
@@ -87,6 +89,7 @@ interface SessionSummaryRow {
   category: SolveCategory;
   puzzle: Puzzle;
   status: SessionStatus;
+  average_type: AverageType;
   started_at: number;
   ended_at: number | null;
   solve_count: number;
@@ -155,6 +158,7 @@ CREATE TABLE IF NOT EXISTS solve_sessions (
   category TEXT NOT NULL DEFAULT 'random',
   puzzle TEXT NOT NULL DEFAULT '3x3',
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'ended')),
+  average_type TEXT NOT NULL DEFAULT 'ao5' CHECK (average_type IN ('ao5', 'ao12')),
   started_at INTEGER NOT NULL,
   ended_at INTEGER
 );
@@ -243,6 +247,7 @@ export class QbikDb {
     this.migrateSolveTags();
     this.migrateSessionTags();
     this.migrateSessionLifecycle();
+    this.migrateSessionAverageType();
     this.db.exec(
       "CREATE UNIQUE INDEX IF NOT EXISTS idx_solve_sessions_one_active ON solve_sessions(account_id) WHERE status = 'active'",
     );
@@ -286,6 +291,13 @@ export class QbikDb {
               puzzle
             )
       `);
+    }
+  }
+
+  private migrateSessionAverageType(): void {
+    const columns = this.db.prepare("PRAGMA table_info(solve_sessions)").all() as { name: string }[];
+    if (!columns.some((column) => column.name === "average_type")) {
+      this.db.exec("ALTER TABLE solve_sessions ADD COLUMN average_type TEXT NOT NULL DEFAULT 'ao5'");
     }
   }
 
@@ -479,6 +491,7 @@ export class QbikDb {
     now: number,
     category: SolveCategory = DEFAULT_CATEGORY,
     puzzle: Puzzle = DEFAULT_PUZZLE,
+    averageType: AverageType = "ao5",
   ): SessionRow {
     const current = this.getActiveSession(accountId);
     this.db.exec("BEGIN IMMEDIATE");
@@ -490,8 +503,10 @@ export class QbikDb {
         );
         if (solveCount === 0) {
           this.db
-            .prepare("UPDATE solve_sessions SET category = ?, puzzle = ? WHERE id = ?")
-            .run(category, puzzle, current.id);
+            .prepare(
+              "UPDATE solve_sessions SET category = ?, puzzle = ?, average_type = ? WHERE id = ?",
+            )
+            .run(category, puzzle, averageType, current.id);
           this.db.exec("COMMIT");
           return this.getSession(current.id)!;
         }
@@ -507,10 +522,18 @@ export class QbikDb {
       this.db
         .prepare(
           `INSERT INTO solve_sessions
-            (id, account_id, name, category, puzzle, status, started_at, ended_at)
-           VALUES (?, ?, ?, ?, ?, 'active', ?, NULL)`,
+            (id, account_id, name, category, puzzle, status, average_type, started_at, ended_at)
+           VALUES (?, ?, ?, ?, ?, 'active', ?, ?, NULL)`,
         )
-        .run(newId, accountId, `Session ${sessionCount + 1}`, category, puzzle, now);
+        .run(
+          newId,
+          accountId,
+          `Session ${sessionCount + 1}`,
+          category,
+          puzzle,
+          averageType,
+          now,
+        );
       this.db.exec("COMMIT");
       return this.getSession(newId)!;
     } catch (error) {
@@ -584,6 +607,7 @@ export class QbikDb {
       category: session.category,
       puzzle: session.puzzle,
       status: session.status,
+      averageType: session.average_type,
       startedAt: session.started_at,
       endedAt: session.ended_at,
       solveCount: this.count("SELECT COUNT(*) AS count FROM solves WHERE session_id = ?", session.id),
@@ -610,6 +634,7 @@ export class QbikDb {
            ss.category,
            ss.puzzle,
            ss.status,
+           ss.average_type,
            ss.started_at,
            ss.ended_at,
            COUNT(s.id) AS solve_count,
@@ -684,6 +709,7 @@ export class QbikDb {
       category: row.category,
       puzzle: row.puzzle,
       status: row.status,
+      averageType: row.average_type,
       startedAt: row.started_at,
       endedAt: row.ended_at,
       solveCount: Number(row.solve_count ?? 0),

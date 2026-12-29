@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { formatSolve, formatStat, formatDateTime } from "../../shared/time";
 import { trimmedAverage } from "../../shared/stats";
-import { CATEGORY_LABELS, PUZZLE_LABELS } from "../../shared/events";
+import { AVERAGE_LABELS, CATEGORY_LABELS, PUZZLE_LABELS } from "../../shared/events";
 import type { SessionSummaryDto, SolveDto } from "../../shared/types";
 import { CategoryIcon, Cube3D } from "./SessionVisuals";
 import { Spinner } from "./icons";
@@ -62,7 +62,9 @@ export function SessionDetailDialog({
         <div className="modal-card session-detail-card">
           <div className="session-detail-head">
             <div>
-              <div className="eyebrow">{session.status} session</div>
+              <div className="eyebrow">
+                {session.status} session · {AVERAGE_LABELS[session.averageType]}
+              </div>
               <h2>{session.name}</h2>
               <div className="session-detail-event">
                 <CategoryIcon category={session.category} size={15} />

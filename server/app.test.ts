@@ -583,6 +583,29 @@ describe("Qbik API", () => {
       body: JSON.stringify({ category: "random", puzzle: "9x9" }),
     });
     expect(badPuzzle.status).toBe(400);
+
+    const badAverage = await jsonRequest(app, "/api/sessions/reset", {
+      method: "POST",
+      cookie,
+      body: JSON.stringify({ category: "random", puzzle: "3x3", averageType: "ao100" }),
+    });
+    expect(badAverage.status).toBe(400);
+
+    const ao12 = await jsonRequest(app, "/api/sessions/reset", {
+      method: "POST",
+      cookie,
+      body: JSON.stringify({ category: "random", puzzle: "3x3", averageType: "ao12" }),
+    });
+    expect(ao12.status).toBe(200);
+    const ao12Body = (await ao12.json()) as {
+      currentSession: { averageType: string; status: string };
+    };
+    expect(ao12Body.currentSession).toMatchObject({ averageType: "ao12", status: "active" });
+    const reloaded = await jsonRequest(app, "/api/bootstrap", { cookie });
+    expect(
+      ((await reloaded.json()) as { currentSession: { averageType: string } }).currentSession
+        .averageType,
+    ).toBe("ao12");
   });
 
   it("generates the requested puzzle scramble and validates the puzzle", async () => {

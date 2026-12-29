@@ -5,7 +5,7 @@ import { useApp } from "../AppContext";
 import { ArrowRightIcon, CubeMark, Spinner } from "../components/icons";
 import { CategoryIcon, Cube3D } from "../components/SessionVisuals";
 import { SessionDetailDialog } from "../components/SessionDetailDialog";
-import { CATEGORY_LABELS, PUZZLE_LABELS } from "../../shared/events";
+import { AVERAGE_LABELS, CATEGORY_LABELS, PUZZLE_LABELS } from "../../shared/events";
 import { formatDate, formatDateRange, formatStat } from "../../shared/time";
 import type { PersonalBestDto, Puzzle, SessionSummaryDto, SolveCategory, SolveDto } from "../../shared/types";
 
@@ -177,6 +177,7 @@ export function HistoryPage() {
                     <span className="session-list-copy">
                       <strong>{session.name}</strong>
                       <small>
+                        {AVERAGE_LABELS[session.averageType]} ·{" "}
                         {session.status === "paused"
                           ? `Started ${formatDate(session.startedAt)} · Paused`
                           : formatDateRange(session.startedAt, session.endedAt)}

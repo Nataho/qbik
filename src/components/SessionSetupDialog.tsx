@@ -1,18 +1,26 @@
 import { useEffect, useRef, useState } from "react";
-import { CATEGORY_LABELS, PUZZLES, PUZZLE_LABELS, SOLVE_CATEGORIES } from "../../shared/events";
-import type { Puzzle, SolveCategory } from "../../shared/types";
+import {
+  AVERAGE_LABELS,
+  AVERAGE_TYPES,
+  CATEGORY_LABELS,
+  PUZZLES,
+  PUZZLE_LABELS,
+  SOLVE_CATEGORIES,
+} from "../../shared/events";
+import type { AverageType, Puzzle, SolveCategory } from "../../shared/types";
 import { CategoryIcon, Cube3D } from "./SessionVisuals";
 
-type View = "summary" | "category" | "cube";
+type View = "summary" | "category" | "cube" | "average";
 
 interface SessionSetupDialogProps {
   open: boolean;
   busy?: boolean;
   initialCategory: SolveCategory;
   initialPuzzle: Puzzle;
+  initialAverageType: AverageType;
   currentSessionName?: string;
   currentSolveCount?: number;
-  onConfirm(category: SolveCategory, puzzle: Puzzle): void;
+  onConfirm(category: SolveCategory, puzzle: Puzzle, averageType: AverageType): void;
   onCancel(): void;
 }
 
@@ -21,6 +29,7 @@ export function SessionSetupDialog({
   busy = false,
   initialCategory,
   initialPuzzle,
+  initialAverageType,
   currentSessionName,
   currentSolveCount = 0,
   onConfirm,
@@ -30,6 +39,7 @@ export function SessionSetupDialog({
   const [view, setView] = useState<View>("summary");
   const [category, setCategory] = useState<SolveCategory>(initialCategory);
   const [puzzle, setPuzzle] = useState<Puzzle>(initialPuzzle);
+  const [averageType, setAverageType] = useState<AverageType>(initialAverageType);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -46,16 +56,26 @@ export function SessionSetupDialog({
     if (!open) return;
     setCategory(initialCategory);
     setPuzzle(initialPuzzle);
+    setAverageType(initialAverageType);
     setView("summary");
-  }, [open, initialCategory, initialPuzzle]);
+  }, [open, initialCategory, initialPuzzle, initialAverageType]);
 
   const heading =
     view === "summary"
       ? "Set up this session"
       : view === "category"
         ? "Choose a category"
-        : "Choose a cube";
-  const eyebrow = view === "summary" ? "New session" : view === "category" ? "Category" : "Cube";
+        : view === "cube"
+          ? "Choose a cube"
+          : "Choose an average";
+  const eyebrow =
+    view === "summary"
+      ? "New session"
+      : view === "category"
+        ? "Category"
+        : view === "cube"
+          ? "Cube"
+          : "Average";
 
   return (
     <dialog
@@ -91,8 +111,8 @@ export function SessionSetupDialog({
           {view === "summary" ? (
             <>
               <p className="session-setup-lead">
-                Choose the category and cube for this session. They stay fixed until you switch
-                sessions.
+                Choose the category, cube, and average for this session. They stay fixed until you
+                switch sessions.
               </p>
               <div className="session-setup-tiles">
                 <button
@@ -116,6 +136,18 @@ export function SessionSetupDialog({
                   <span className="session-setup-tile-value">
                     <Cube3D puzzle={puzzle} size="md" />
                     <strong>{PUZZLE_LABELS[puzzle]}</strong>
+                  </span>
+                  <span className="session-setup-tile-edit">Change</span>
+                </button>
+                <button
+                  type="button"
+                  className="session-setup-tile"
+                  onClick={() => setView("average")}
+                >
+                  <span className="session-setup-tile-label">Average</span>
+                  <span className="session-setup-tile-value">
+                    <span className="session-setup-average-mark">{AVERAGE_LABELS[averageType]}</span>
+                    <strong>{AVERAGE_LABELS[averageType]}</strong>
                   </span>
                   <span className="session-setup-tile-edit">Change</span>
                 </button>
@@ -148,7 +180,7 @@ export function SessionSetupDialog({
                 </button>
               ))}
             </div>
-          ) : (
+          ) : view === "cube" ? (
             <div className="session-picker session-picker--cubes">
               {PUZZLES.map((option) => (
                 <button
@@ -168,6 +200,29 @@ export function SessionSetupDialog({
                 </button>
               ))}
             </div>
+          ) : (
+            <div className="session-picker session-picker--averages">
+              {AVERAGE_TYPES.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  className={`session-picker-option session-picker-option--average${
+                    option === averageType ? " is-selected" : ""
+                  }`}
+                  aria-pressed={option === averageType}
+                  onClick={() => {
+                    setAverageType(option);
+                    setView("summary");
+                  }}
+                >
+                  <span className="session-setup-average-mark session-setup-average-mark--small">
+                    {AVERAGE_LABELS[option]}
+                  </span>
+                  <strong>{AVERAGE_LABELS[option]}</strong>
+                  <small>{option === "ao5" ? "Average of 5" : "Average of 12"}</small>
+                </button>
+              ))}
+            </div>
           )}
         </div>
 
@@ -180,7 +235,7 @@ export function SessionSetupDialog({
               <button
                 type="button"
                 className="btn btn--accent"
-                onClick={() => onConfirm(category, puzzle)}
+                onClick={() => onConfirm(category, puzzle, averageType)}
                 disabled={busy}
               >
                 {busy ? "Starting…" : "Start session"}

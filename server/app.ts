@@ -35,7 +35,13 @@ import {
   type BldMode,
   type BldSettings,
 } from "../shared/bld";
-import { DEFAULT_CATEGORY, DEFAULT_PUZZLE, isPuzzle, isSolveCategory } from "../shared/events";
+import {
+  DEFAULT_CATEGORY,
+  DEFAULT_PUZZLE,
+  isAverageType,
+  isPuzzle,
+  isSolveCategory,
+} from "../shared/events";
 import type {
   AuthResponseDto,
   BootstrapDto,
@@ -429,7 +435,9 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
     if (!isSolveCategory(category)) throw new ApiError(400, "Unknown solve category.");
     const puzzle = body?.puzzle ?? current?.puzzle ?? DEFAULT_PUZZLE;
     if (!isPuzzle(puzzle)) throw new ApiError(400, "Unknown puzzle.");
-    const session = db.startSession(account.id, clock(), category, puzzle);
+    const averageType = body?.averageType ?? current?.average_type ?? "ao5";
+    if (!isAverageType(averageType)) throw new ApiError(400, "Unknown average type.");
+    const session = db.startSession(account.id, clock(), category, puzzle, averageType);
     return c.json({
       currentSession: db.currentSessionDto(session),
       solves: db.listSolves(session.id),

@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { CATEGORY_LABELS, PUZZLE_LABELS } from "../../shared/events";
+import { AVERAGE_LABELS, CATEGORY_LABELS, PUZZLE_LABELS } from "../../shared/events";
 import { formatStat } from "../../shared/time";
 import type {
+  AverageType,
   CurrentSessionDto,
   PersonalBestDto,
   Puzzle,
@@ -18,6 +19,7 @@ interface StatsPanelProps {
   solveCount: number;
   category: SolveCategory;
   puzzle: Puzzle;
+  averageType: AverageType;
   session: CurrentSessionDto | null;
   personalBest: PersonalBestDto | null;
   pbInSession: boolean;
@@ -35,6 +37,7 @@ export function StatsPanel({
   solveCount,
   category,
   puzzle,
+  averageType,
   session,
   personalBest,
   pbInSession,
@@ -49,7 +52,11 @@ export function StatsPanel({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const rows: { key: string; label: string; value: StatValue }[] = [
     { key: "pb", label: "PB", value: personalBest?.bestMs ?? null },
-    { key: "sessionMean", label: "Session avg", value: stats.mean },
+    {
+      key: "average",
+      label: AVERAGE_LABELS[averageType],
+      value: averageType === "ao5" ? stats.ao5 : stats.ao12,
+    },
     { key: "sessionBest", label: "Best", value: stats.best },
   ];
 
@@ -137,7 +144,7 @@ export function StatsPanel({
         <div className="session-setup-status">
           <span className="session-status-dot" />
           <span>
-            {CATEGORY_LABELS[category]} · {PUZZLE_LABELS[puzzle]} · Active
+            {CATEGORY_LABELS[category]} · {PUZZLE_LABELS[puzzle]} · {AVERAGE_LABELS[averageType]} · Active
           </span>
         </div>
       ) : (

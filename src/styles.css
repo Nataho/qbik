@@ -2649,7 +2649,7 @@ p {
 
 .session-setup-tiles {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   margin-top: 14px;
 }
@@ -2708,6 +2708,40 @@ p {
   font-weight: 620;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+.session-setup-average-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  background: rgba(0, 180, 90, 0.11);
+  color: var(--green);
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 620;
+  letter-spacing: -0.03em;
+}
+
+.session-setup-average-mark--small {
+  width: 58px;
+  height: 58px;
+  font-size: 13px;
+}
+
+.session-picker--averages {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.session-picker-option--average {
+  min-height: 130px;
+}
+
+.session-picker-option--average small {
+  color: var(--dim);
+  font-size: 8px;
 }
 
 .session-setup-note {

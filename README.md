@@ -77,7 +77,7 @@ Passwords are hashed with Node's `scrypt`. Login attempts are rate-limited.
 
 A first visit does not silently start a session. Choose **Start session** to set its category and cube. Sessions have start and end timestamps and one of three states: **Active**, **Paused**, or **Ended**. **New session** pauses the active session if it has solves, then starts another. An empty active session is reused instead of leaving an empty paused session. **Continue** switches back to a paused session, pausing the current one when it has solves. **End session** closes the active session permanently; ended sessions are read-only. Stats and the solve list follow whichever session is active.
 
-Every session has a fixed **category** and **cube**. The category/cube tiles and **New session** button in the Stats panel open one setup modal. It shows a category icon tile and a spinning 3D cube tile; tapping either opens its picker in the same modal. The server assigns every solve the active session's category and cube, so they cannot drift mid-session.
+Every session has a fixed **category**, **cube**, and **average** (AO5 or AO12). The New session control in the Stats panel opens one setup modal with a category icon tile, a spinning 3D cube tile, and an average tile; tapping any tile opens its picker in the same modal. The server assigns every solve the active session's category and cube, and the homepage Stats panel shows the chosen AO5/AO12 for that session.
 
 On the one-time session-lifecycle migration, ended sessions are preserved and any currently unfinished active sessions (including their solves) are deleted, as requested. Existing ended sessions are tagged with the category and cube of their latest solve.
 
@@ -93,7 +93,7 @@ The default is `Random · 3x3`. Changing the session's cube loads that puzzle's 
 For the active session's category + cube, the homepage shows:
 
 - All-time PB (gold only if the active session contains that PB)
-- Session average
+- The session's chosen AO5 or AO12
 - **Best** single solve in the active session
 
 In the Times list, click a solve to open its detail modal with scramble, date, +2, DNF, and delete controls. The scramble and cube net sit at the bottom of the homepage. While inspection or a solve is underway, the header and all other controls hide; they return when the timer stops.
@@ -220,7 +220,7 @@ Homedroid polls `main` every five minutes. The included CI runs TypeScript, test
 ```text
 accounts(id, kind, username, password_hash, created_at, last_seen_at, expires_at)
 login_tokens(id, account_id, token_hash, created_at, last_seen_at, expires_at)
-solve_sessions(id, account_id, name, category, puzzle, status, started_at, ended_at)
+solve_sessions(id, account_id, name, category, puzzle, status, average_type, started_at, ended_at)
 solves(id, session_id, scramble, raw_ms, penalty, category, puzzle, created_at, updated_at)
 saved_examples(id, account_id, name, scramble, solution, facelets, created_at)
 ```

@@ -1,4 +1,4 @@
-import type { Puzzle, SolveCategory } from "./types";
+import type { AverageType, Puzzle, SolveCategory } from "./types";
 
 export const SOLVE_CATEGORIES: SolveCategory[] = [
   "speedsolve",
@@ -15,6 +15,17 @@ export const CATEGORY_LABELS: Record<SolveCategory, string> = {
 };
 
 export const DEFAULT_CATEGORY: SolveCategory = "random";
+
+export const AVERAGE_TYPES: AverageType[] = ["ao5", "ao12"];
+
+export const AVERAGE_LABELS: Record<AverageType, string> = {
+  ao5: "AO5",
+  ao12: "AO12",
+};
+
+export function isAverageType(value: unknown): value is AverageType {
+  return value === "ao5" || value === "ao12";
+}
 
 export const PUZZLES: Puzzle[] = ["3x3", "2x2", "4x4", "5x5", "6x6", "7x7"];
 
