@@ -2964,52 +2964,55 @@ p {
 }
 
 .speed-main {
+  position: relative;
   flex: 1;
   min-height: 0;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto auto;
-  gap: 0;
-  padding: 0 clamp(16px, 3vw, 42px) 14px;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
 }
 
 .speed-main > .timer-stage {
-  min-height: 180px;
-  padding: 0 0 8px;
+  flex: 1;
+  min-height: 0;
+  padding: 10px clamp(18px, 4vw, 64px) 0;
 }
 
 .speed-lower {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr);
-  align-items: start;
-  gap: clamp(24px, 5vw, 72px);
-  height: min(34vh, 270px);
-  min-height: 150px;
-  padding: 0 2px 12px;
+  display: contents;
 }
 
-.times-panel,
-.stats-panel {
-  position: static;
-  width: auto;
-  max-height: none;
-  min-height: 0;
+.times-panel {
+  position: absolute;
+  left: clamp(16px, 3vw, 42px);
+  bottom: 18px;
+  width: clamp(228px, 20vw, 296px);
+  max-height: min(38vh, 370px);
+  display: flex;
+  flex-direction: column;
   padding: 0;
-  height: 100%;
   overflow: visible;
   background: transparent;
   border: 0;
   box-shadow: none;
-}
-
-.times-panel {
-  display: flex;
-  flex-direction: column;
+  z-index: 5;
 }
 
 .stats-panel {
+  position: absolute;
+  right: clamp(16px, 3vw, 42px);
+  bottom: 18px;
+  width: clamp(250px, 23vw, 330px);
+  max-height: min(58vh, 470px);
   display: flex;
   flex-direction: column;
   gap: 5px;
+  padding: 0;
+  overflow-y: auto;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  z-index: 5;
 }
 
 .panel-heading {
@@ -3096,7 +3099,7 @@ p {
 }
 
 .stats-grid {
-  gap: 0 10px;
+  gap: 0;
 }
 
 .stat-row {
@@ -3122,12 +3125,26 @@ p {
 }
 
 .speed-scramble {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  width: min(
+    600px,
+    calc(
+      100vw - 2 * clamp(16px, 3vw, 42px) - clamp(228px, 20vw, 296px) -
+        clamp(250px, 23vw, 330px) - 56px
+    )
+  );
   min-width: 0;
-  padding-top: 9px;
+  padding: 0;
+  z-index: 4;
 }
 
 .speed-scramble .scramble-card {
-  position: static;
+  position: relative;
+  top: auto;
+  left: auto;
   transform: none;
   width: 100%;
   margin: 0;
@@ -3136,6 +3153,8 @@ p {
   border-radius: 0;
   background: transparent;
   backdrop-filter: none;
+  align-items: center;
+  gap: clamp(10px, 1.5vw, 18px);
 }
 
 .speed-scramble .scramble-text {
@@ -3144,12 +3163,12 @@ p {
 }
 
 .speed-scramble .cube-net {
-  width: clamp(76px, 8vw, 112px);
+  width: clamp(68px, 6vw, 92px);
 }
 
 .speed-scramble .net-placeholder {
-  width: 100px;
-  height: 68px;
+  width: 86px;
+  height: 58px;
 }
 
 .speed-no-session {
@@ -5722,31 +5741,73 @@ p {
   }
 }
 
-/* Final homepage layout overrides after the legacy responsive rules. */
+/* Keep compact side panels on wide screens; stack only when there is no room. */
 .speed-main {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto auto;
-  gap: 0;
-  padding: 0 clamp(16px, 3vw, 42px) 14px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+}
+
+.speed-main > .timer-stage {
+  flex: 1;
+  min-height: 0;
+  padding: 10px clamp(18px, 4vw, 64px) 0;
 }
 
 .speed-lower {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr);
-  gap: clamp(24px, 5vw, 72px);
-  height: min(34vh, 270px);
-  min-height: 150px;
-  max-height: none;
-  padding: 0 2px 12px;
+  display: contents;
 }
 
-.times-panel,
+.times-panel {
+  position: absolute;
+  left: clamp(16px, 3vw, 42px);
+  bottom: 18px;
+  width: clamp(228px, 20vw, 296px);
+  max-height: min(38vh, 370px);
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: visible;
+}
+
 .stats-panel {
-  position: static;
-  width: auto;
-  height: 100%;
-  max-height: none;
-  min-height: 0;
+  position: absolute;
+  right: clamp(16px, 3vw, 42px);
+  bottom: 18px;
+  width: clamp(250px, 23vw, 330px);
+  max-height: min(58vh, 470px);
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow-y: auto;
+}
+
+.speed-scramble {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  width: min(
+    600px,
+    calc(
+      100vw - 2 * clamp(16px, 3vw, 42px) - clamp(228px, 20vw, 296px) -
+        clamp(250px, 23vw, 330px) - 56px
+    )
+  );
+  padding: 0;
+}
+
+.speed-scramble .scramble-card {
+  position: relative;
+  top: auto;
+  left: auto;
+  transform: none;
+  width: 100%;
+  margin: 0;
   padding: 0;
 }
 
@@ -5760,34 +5821,61 @@ p {
   align-items: baseline;
 }
 
-@media (max-width: 1280px), (max-height: 700px) {
+@media (max-width: 980px) {
   .speed-main {
+    display: grid;
     grid-template-rows: minmax(0, 1fr) auto auto;
-  }
-}
-
-@media (max-width: 760px) {
-  .speed-main {
-    grid-template-rows: minmax(0, 1fr) auto auto;
+    gap: 0;
     padding: 0 12px 10px;
   }
 
+  .speed-main > .timer-stage {
+    min-height: 190px;
+    padding: 2px 12px 0;
+  }
+
   .speed-lower {
+    display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 0.92fr);
     gap: 14px;
-    height: min(36vh, 250px);
-    min-height: 145px;
-    padding: 0 0 7px;
+    height: auto;
+    max-height: min(38vh, 260px);
+    padding-bottom: 8px;
   }
 
-  .stats-grid {
+  .times-panel,
+  .stats-panel {
+    position: static;
+    width: auto;
+    max-height: none;
+    min-height: 0;
+    height: auto;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .times-panel {
     display: flex;
-    flex-direction: column;
   }
 
-  .stat-row {
-    flex-direction: row;
-    align-items: baseline;
+  .stats-panel {
+    display: flex;
+  }
+
+  .solve-list {
+    min-height: 0;
+    flex: 1;
+  }
+
+  .speed-scramble {
+    position: static;
+    transform: none;
+    width: auto;
+    padding: 13px 2px 0;
+  }
+
+  .speed-scramble .scramble-card {
+    width: 100%;
   }
 
   .panel-note {
@@ -5795,9 +5883,8 @@ p {
   }
 }
 
-@media (max-width: 430px) {
+@media (max-width: 560px) {
   .speed-lower {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0.92fr);
     gap: 8px;
   }
 
