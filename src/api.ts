@@ -1,12 +1,14 @@
 import type {
   AuthResponseDto,
   BootstrapDto,
+  CurrentSessionDto,
   MeDto,
   Penalty,
   PersonalBestDto,
   Puzzle,
   ScrambleDto,
   SessionResetResponseDto,
+  SessionDetailDto,
   SavedExampleDto,
   SessionSummaryDto,
   SolveCategory,
@@ -138,8 +140,20 @@ export const api = {
     });
   },
 
+  endSession(): Promise<{ session: CurrentSessionDto }> {
+    return request("/api/sessions/end", { method: "POST" });
+  },
+
+  continueSession(id: string): Promise<SessionResetResponseDto> {
+    return request(`/api/sessions/${encodeURIComponent(id)}/continue`, { method: "POST" });
+  },
+
   sessions(): Promise<{ sessions: SessionSummaryDto[] }> {
     return request("/api/sessions");
+  },
+
+  session(id: string): Promise<SessionDetailDto> {
+    return request(`/api/sessions/${encodeURIComponent(id)}`);
   },
 
   examples(): Promise<{ examples: SavedExampleDto[] }> {

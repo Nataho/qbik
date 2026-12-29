@@ -35,6 +35,19 @@ async function jsonRequest(
   return app.request(path, { ...init, headers });
 }
 
+async function createSession(
+  app: ReturnType<typeof createApp>,
+  cookie: string,
+  category = "random",
+  puzzle = "3x3",
+): Promise<Response> {
+  return jsonRequest(app, "/api/sessions/reset", {
+    method: "POST",
+    cookie,
+    body: JSON.stringify({ category, puzzle }),
+  });
+}
+
 describe("Qbik API", () => {
   let db: QbikDb;
   let app: ReturnType<typeof createApp>;
@@ -65,23 +78,27 @@ describe("Qbik API", () => {
     expect(bootstrap.status).toBe(200);
   });
 
-  it("creates a guest and a current session", async () => {
+  it("creates a guest without silently starting a session", async () => {
     const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
     expect(guest.status).toBe(200);
     const cookie = cookieFrom(guest);
 
     const bootstrap = await jsonRequest(app, "/api/bootstrap", { cookie });
     expect(bootstrap.status).toBe(200);
-    const body = await bootstrap.json() as { me: { kind: string }; currentSession: { name: string; solveCount: number }; solves: unknown[] };
+    const body = await bootstrap.json() as {
+      me: { kind: string };
+      currentSession: unknown;
+      solves: unknown[];
+    };
     expect(body.me.kind).toBe("guest");
-    expect(body.currentSession.name).toBe("Session 1");
-    expect(body.currentSession.solveCount).toBe(0);
+    expect(body.currentSession).toBeNull();
     expect(body.solves).toEqual([]);
   });
 
   it("records solves and applies penalties", async () => {
     const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
     const cookie = cookieFrom(guest);
+    await createSession(app, cookie);
 
     const created = await jsonRequest(app, "/api/solves", {
       method: "POST",
@@ -105,16 +122,17 @@ describe("Qbik API", () => {
     expect(body.solves[0]!.penalty).toBe("plus2");
   });
 
-  it("archives the session on reset and keeps its solves in history", async () => {
+  it("pauses the previous session on switch and keeps its solves", async () => {
     const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
     const cookie = cookieFrom(guest);
+    await createSession(app, cookie);
     await jsonRequest(app, "/api/solves", {
       method: "POST",
       cookie,
       body: JSON.stringify({ scramble: fakeScramble.scramble, rawMs: 10_000 }),
     });
 
-    const reset = await jsonRequest(app, "/api/sessions/reset", { method: "POST", cookie });
+    const reset = await createSession(app, cookie, "one-hand", "3x3");
     expect(reset.status).toBe(200);
     const resetBody = await reset.json() as { currentSession: { name: string; solveCount: number }; solves: unknown[] };
     expect(resetBody.currentSession.name).toBe("Session 2");
@@ -122,18 +140,112 @@ describe("Qbik API", () => {
     expect(resetBody.solves).toEqual([]);
 
     const sessions = await jsonRequest(app, "/api/sessions", { cookie });
-    const sessionsBody = await sessions.json() as { sessions: { name: string; solveCount: number; isActive: boolean; endedAt: number | null }[] };
+    const sessionsBody = await sessions.json() as {
+      sessions: {
+        name: string;
+        category: string;
+        puzzle: string;
+        status: string;
+        solveCount: number;
+        isActive: boolean;
+        endedAt: number | null;
+      }[];
+    };
     expect(sessionsBody.sessions).toHaveLength(2);
     expect(sessionsBody.sessions[0]!.name).toBe("Session 2");
     expect(sessionsBody.sessions[0]!.isActive).toBe(true);
     expect(sessionsBody.sessions[1]!.name).toBe("Session 1");
     expect(sessionsBody.sessions[1]!.solveCount).toBe(1);
-    expect(sessionsBody.sessions[1]!.endedAt).toBe(now);
+    expect(sessionsBody.sessions[0]!.category).toBe("one-hand");
+    expect(sessionsBody.sessions[0]!.status).toBe("active");
+    expect(sessionsBody.sessions[1]!.status).toBe("paused");
+    expect(sessionsBody.sessions[1]!.endedAt).toBeNull();
+  });
+
+  it("continues paused sessions, ends sessions, and locks ended solves", async () => {
+    const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
+    const cookie = cookieFrom(guest);
+    const firstStarted = await createSession(app, cookie, "one-hand", "3x3");
+    const first = (await firstStarted.json()) as {
+      currentSession: { id: string; status: string };
+    };
+    const firstSolveResponse = await jsonRequest(app, "/api/solves", {
+      method: "POST",
+      cookie,
+      body: JSON.stringify({ scramble: fakeScramble.scramble, rawMs: 12_000 }),
+    });
+    const firstSolve = (await firstSolveResponse.json()) as { solve: { id: string } };
+
+    await createSession(app, cookie, "speedsolve", "2x2");
+    await jsonRequest(app, "/api/solves", {
+      method: "POST",
+      cookie,
+      body: JSON.stringify({ scramble: fakeScramble.scramble, rawMs: 5_000 }),
+    });
+
+    const continued = await jsonRequest(app, `/api/sessions/${first.currentSession.id}/continue`, {
+      method: "POST",
+      cookie,
+    });
+    expect(continued.status).toBe(200);
+    const continuedBody = (await continued.json()) as {
+      currentSession: { id: string; status: string };
+      solves: { id: string }[];
+    };
+    expect(continuedBody.currentSession).toMatchObject({
+      id: first.currentSession.id,
+      status: "active",
+    });
+    expect(continuedBody.solves.map((solve) => solve.id)).toEqual([firstSolve.solve.id]);
+
+    const detail = await jsonRequest(app, `/api/sessions/${first.currentSession.id}`, { cookie });
+    expect(detail.status).toBe(200);
+    expect(((await detail.json()) as { solves: { id: string }[] }).solves).toHaveLength(1);
+    const otherGuest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
+    const otherDetail = await jsonRequest(app, `/api/sessions/${first.currentSession.id}`, {
+      cookie: cookieFrom(otherGuest),
+    });
+    expect(otherDetail.status).toBe(404);
+
+    const ended = await jsonRequest(app, "/api/sessions/end", { method: "POST", cookie });
+    expect(ended.status).toBe(200);
+    expect((await ended.json() as { session: { status: string; endedAt: number } }).session).toMatchObject({
+      status: "ended",
+      endedAt: now,
+    });
+    const noActiveSolve = await jsonRequest(app, "/api/solves", {
+      method: "POST",
+      cookie,
+      body: JSON.stringify({ scramble: fakeScramble.scramble, rawMs: 7_000 }),
+    });
+    expect(noActiveSolve.status).toBe(409);
+
+    for (const response of [
+      await jsonRequest(app, `/api/solves/${firstSolve.solve.id}`, {
+        method: "PATCH",
+        cookie,
+        body: JSON.stringify({ penalty: "plus2" }),
+      }),
+      await jsonRequest(app, `/api/solves/${firstSolve.solve.id}`, {
+        method: "DELETE",
+        cookie,
+      }),
+    ]) {
+      expect(response.status).toBe(409);
+    }
+
+    const continueEnded = await jsonRequest(
+      app,
+      `/api/sessions/${first.currentSession.id}/continue`,
+      { method: "POST", cookie },
+    );
+    expect(continueEnded.status).toBe(409);
   });
 
   it("promotes a guest to a user without losing solves", async () => {
     const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
     const cookie = cookieFrom(guest);
+    await createSession(app, cookie);
     await jsonRequest(app, "/api/solves", {
       method: "POST",
       cookie,
@@ -165,6 +277,7 @@ describe("Qbik API", () => {
 
     const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
     const guestCookie = cookieFrom(guest);
+    await createSession(app, guestCookie);
     await jsonRequest(app, "/api/solves", {
       method: "POST",
       cookie: guestCookie,
@@ -421,21 +534,17 @@ describe("Qbik API", () => {
     expect(speedBest.solveCount).toBe(6);
   });
 
-  it("defaults a new session to Random 3x3 and validates reset setup", async () => {
+  it("starts without an active session, uses Random 3x3 defaults and validates setup", async () => {
     const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
     const cookie = cookieFrom(guest);
 
     const bootstrap = await jsonRequest(app, "/api/bootstrap", { cookie });
     const bootstrapBody = (await bootstrap.json()) as {
-      currentSession: { name: string; category: string; puzzle: string };
+      currentSession: unknown;
     };
-    expect(bootstrapBody.currentSession).toMatchObject({
-      name: "Session 1",
-      category: "random",
-      puzzle: "3x3",
-    });
+    expect(bootstrapBody.currentSession).toBeNull();
 
-    // An empty session switches its setup in place without advancing the name.
+    // Starting from no active session creates the first selected session.
     const switched = await jsonRequest(app, "/api/sessions/reset", {
       method: "POST",
       cookie,
@@ -443,12 +552,13 @@ describe("Qbik API", () => {
     });
     expect(switched.status).toBe(200);
     const switchedBody = (await switched.json()) as {
-      currentSession: { name: string; category: string; puzzle: string };
+      currentSession: { name: string; category: string; puzzle: string; status: string };
     };
     expect(switchedBody.currentSession).toMatchObject({
       name: "Session 1",
       category: "one-hand",
       puzzle: "2x2",
+      status: "active",
     });
 
     const created = await jsonRequest(app, "/api/solves", {
@@ -543,6 +653,7 @@ describe("Qbik API", () => {
   it("stores an inspection penalty with a new solve", async () => {
     const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
     const cookie = cookieFrom(guest);
+    await createSession(app, cookie);
 
     for (const penalty of ["plus2", "dnf"]) {
       const created = await jsonRequest(app, "/api/solves", {

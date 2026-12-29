@@ -13,11 +13,11 @@ Built for [Homedroid](https://github.com/sudiptacmd/homedroid): one Node process
 - Solve list with newest at the bottom
 - Ao5, Ao12, session average, best and worst
 - Selectable +2 and DNF penalties
-- Reset session archives the session and starts a new one
+- Sessions can be paused, continued later, or ended
 - Guest use with automatic cleanup after four hours of inactivity
 - Username/password accounts
 - Guest solves transfer to a new account, or import into an existing account
-- Session history page, ready for the later 3D replay work
+- Session gallery by event, with a split-pane solve and scramble viewer
 - **Find a scramble** page: draw or paste a cube state, get a near-optimal solution and a scramble that recreates it
 - **Old Pochmann trainer** page: check edge and corner memos against a scramble, with a labelled net, letter-by-letter feedback, and an optional blind practice timer
 - Session setup modal with category icons and spinning 3D cube pickers, fixed per session
@@ -75,9 +75,11 @@ Passwords are hashed with Node's `scrypt`. Login attempts are rate-limited.
 
 ## Sessions
 
-A reset does not delete solves. It closes the current session and creates the next one. Stats and the timer list start fresh, and the old session stays on the History page. Session and solve timestamps are stored in UTC.
+A first visit does not silently start a session. Choose **Start session** to set its category and cube. Sessions have start and end timestamps and one of three states: **Active**, **Paused**, or **Ended**. **New session** pauses the active session if it has solves, then starts another. An empty active session is reused instead of leaving an empty paused session. **Continue** switches back to a paused session, pausing the current one when it has solves. **End session** closes the active session permanently; ended sessions are read-only. Stats and the solve list follow whichever session is active.
 
-Every session has a fixed **category** and **cube**, chosen when you reset. The **Reset session** button and the category/cube buttons in the Stats panel open the same setup modal. It shows a category icon tile and a spinning 3D cube tile; tapping either opens its picker in the same modal. Starting a session with an empty current session updates that session in place; a session with solves is archived first. The server assigns every new solve the active session's category and cube, so they cannot drift mid-session. Existing sessions migrate to the category and cube of their latest solve.
+Every session has a fixed **category** and **cube**. The category/cube tiles and **New session** button in the Stats panel open one setup modal. It shows a category icon tile and a spinning 3D cube tile; tapping either opens its picker in the same modal. The server assigns every solve the active session's category and cube, so they cannot drift mid-session.
+
+On the one-time session-lifecycle migration, ended sessions are preserved and any currently unfinished active sessions (including their solves) are deleted, as requested. Existing ended sessions are tagged with the category and cube of their latest solve.
 
 ## Categories and puzzles
 
@@ -88,19 +90,21 @@ Every session and solve is tagged with a **category** and a **cube**:
 
 The default is `Random · 3x3`. Changing the session's cube loads that puzzle's official scramble. 3x3 keeps the cube net; the larger puzzles show the scramble text and a cube-size badge.
 
-For the active session's category + cube, the timer page shows:
+For the active session's category + cube, the homepage shows:
 
-- All-time PB and all-time average across every session
-- Best Ao5 and best Ao12 in the current session
-- Current-session average and best single
+- All-time PB (gold only if the active session contains that PB)
+- Session average
+- **Best** single solve in the active session
 
-The History page adds a per-session breakdown, plus an all-time personal-bests table. Averages use the same trimmed WCA rules and DNF/+2 handling as the rest of the timer.
+In the Times list, click a solve to open its detail modal with scramble, date, +2, DNF, and delete controls. The scramble and cube net sit at the bottom of the homepage. While inspection or a solve is underway, the header and all other controls hide; they return when the timer stops.
+
+The Sessions page opens as an event gallery such as `3x3x3`, `3x3x3 Random`, `3x3x3 OH`, `3x3x3 BLD`, and `4x4x4`. Select an event to see its sessions. Selecting a session opens a split view: solve list on the left; selected solve's scramble, time, Ao5, and Ao12 on the right, with session summary at the top. Averages use the same trimmed WCA rules and DNF/+2 handling as the timer.
 
 The `Blindfolded` category records timed BLD solves on the timer. The Old Pochmann trainer stays a practice checker and does not log solves.
 
 ### PB colours
 
-When a solve beats your existing all-time PB for its category + cube, the stopped timer digits and glow turn gold until the next attempt starts. The first valid solve only sets the PB and does not trigger the gold state. In the Times panel, only the time text is coloured: gold for the all-time PB solve, green for the session best, with gold taking priority. The Stats panel shows PB in gold and Session best in green. `+2` keeps its yellow colour and `+` suffix so it stays distinct from gold.
+When a solve beats your existing all-time PB for its category + cube, the stopped timer digits and glow turn gold until the next attempt starts. The first valid solve only sets the PB and does not trigger the gold state. In the Times list, only the time text is coloured: gold for an all-time PB in the session, green for the session best, with gold taking priority. The Stats panel shows PB in gold only when that PB is in the active session; otherwise it is muted. **Best** is green. `+2` keeps its yellow colour and `+` suffix so it stays distinct from gold.
 
 ## Inspection and hidden timer
 
@@ -216,18 +220,16 @@ Homedroid polls `main` every five minutes. The included CI runs TypeScript, test
 ```text
 accounts(id, kind, username, password_hash, created_at, last_seen_at, expires_at)
 login_tokens(id, account_id, token_hash, created_at, last_seen_at, expires_at)
-solve_sessions(id, account_id, name, started_at, ended_at)
-solves(id, session_id, scramble, raw_ms, penalty, created_at, updated_at)
+solve_sessions(id, account_id, name, category, puzzle, status, started_at, ended_at)
+solves(id, session_id, scramble, raw_ms, penalty, category, puzzle, created_at, updated_at)
 saved_examples(id, account_id, name, scramble, solution, facelets, created_at)
 ```
 
-`kind` is `user` or `guest`. Penalty is `none`, `plus2`, or `dnf`. Every solve stores its scramble, so the future 3D history view will not need a migration.
+`kind` is `user` or `guest`. Session status is `active`, `paused`, or `ended`; penalty is `none`, `plus2`, or `dnf`. Every solve stores its scramble for the session detail viewer and future 3D replay.
 
 ## Roadmap
 
 - 3D solve replay with the stored scramble
-- Per-solve detail and session management
-- Optional inspection time
 - Import/export
 
 ## Third-party

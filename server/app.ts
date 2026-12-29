@@ -35,7 +35,7 @@ import {
   type BldMode,
   type BldSettings,
 } from "../shared/bld";
-import { DEFAULT_PUZZLE, isPuzzle, isSolveCategory } from "../shared/events";
+import { DEFAULT_CATEGORY, DEFAULT_PUZZLE, isPuzzle, isSolveCategory } from "../shared/events";
 import type {
   AuthResponseDto,
   BootstrapDto,
@@ -276,7 +276,6 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
 
     const now = clock();
     const account = db.createAccount({ kind: "guest", now });
-    db.ensureActiveSession(account.id, now);
     const token = newLoginToken();
     db.createLoginToken(account.id, hashToken(token), now);
     setAuthCookie(c, token, cookiePath);
@@ -322,13 +321,11 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
         passwordHash,
         now,
       });
-      db.ensureActiveSession(account.id, now);
       const token = newLoginToken();
       db.createLoginToken(account.id, hashToken(token), now);
       setAuthCookie(c, token, cookiePath);
     }
 
-    db.ensureActiveSession(account.id, now);
     const response: AuthResponseDto = { me: toMeDto(account), importedGuestSolves: false };
     return c.json(response);
   });
@@ -365,7 +362,7 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
           .listSessionSummaries(current.id)
           .reduce((sum, session) => sum + session.solveCount, 0);
         if (guestSolveCount > 0) {
-          db.importGuestSessions(current.id, user.id, now);
+          db.importGuestSessions(current.id, user.id);
           importedGuestSolves = true;
         } else {
           db.deleteAccount(current.id);
@@ -377,7 +374,6 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
       db.deleteToken(previousToken.id);
     }
 
-    db.ensureActiveSession(user.id, now);
     const token = newLoginToken();
     db.createLoginToken(user.id, hashToken(token), now);
     setAuthCookie(c, token, cookiePath);
@@ -395,20 +391,27 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
 
   app.get("/api/bootstrap", (c) => {
     const account = requireAccount(c);
-    const now = clock();
-    const session = db.ensureActiveSession(account.id, now);
+    const session = db.getActiveSession(account.id);
     const response: BootstrapDto = {
       me: toMeDto(account),
-      currentSession: db.currentSessionDto(session),
-      solves: db.listSolves(session.id),
+      currentSession: session ? db.currentSessionDto(session) : null,
+      solves: session ? db.listSolves(session.id) : [],
     };
     return c.json(response);
   });
 
   app.get("/api/sessions", (c) => {
     const account = requireAccount(c);
-    db.ensureActiveSession(account.id, clock());
     return c.json({ sessions: db.listSessionSummaries(account.id) });
+  });
+
+  app.get("/api/sessions/:id", (c) => {
+    const account = requireAccount(c);
+    const session = db.getSessionForAccount(c.req.param("id"), account.id);
+    if (!session) throw new ApiError(404, "Session not found.");
+    const summary = db.listSessionSummaries(account.id).find((item) => item.id === session.id);
+    if (!summary) throw new ApiError(404, "Session not found.");
+    return c.json({ session: summary, solves: db.listSolves(session.id) });
   });
 
   app.get("/api/sessions/:id/solves", (c) => {
@@ -421,12 +424,29 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
   app.post("/api/sessions/reset", async (c) => {
     const account = requireAccount(c);
     const body = await readJson(c);
-    const current = db.ensureActiveSession(account.id, clock());
-    const category = body?.category ?? current.category;
+    const current = db.getActiveSession(account.id);
+    const category = body?.category ?? current?.category ?? DEFAULT_CATEGORY;
     if (!isSolveCategory(category)) throw new ApiError(400, "Unknown solve category.");
-    const puzzle = body?.puzzle ?? current.puzzle;
+    const puzzle = body?.puzzle ?? current?.puzzle ?? DEFAULT_PUZZLE;
     if (!isPuzzle(puzzle)) throw new ApiError(400, "Unknown puzzle.");
-    const session = db.resetActiveSession(account.id, clock(), category, puzzle);
+    const session = db.startSession(account.id, clock(), category, puzzle);
+    return c.json({
+      currentSession: db.currentSessionDto(session),
+      solves: db.listSolves(session.id),
+    });
+  });
+
+  app.post("/api/sessions/end", (c) => {
+    const account = requireAccount(c);
+    const session = db.endActiveSession(account.id, clock());
+    if (!session) throw new ApiError(409, "There is no active session to end.");
+    return c.json({ session: db.currentSessionDto(session) });
+  });
+
+  app.post("/api/sessions/:id/continue", (c) => {
+    const account = requireAccount(c);
+    const session = db.continueSession(account.id, c.req.param("id"));
+    if (!session) throw new ApiError(409, "That session is not available to continue.");
     return c.json({
       currentSession: db.currentSessionDto(session),
       solves: db.listSolves(session.id),
@@ -482,7 +502,8 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
       throw new ApiError(400, "Unknown penalty.");
     }
 
-    const session = db.ensureActiveSession(account.id, clock());
+    const session = db.getActiveSession(account.id);
+    if (!session) throw new ApiError(409, "Start a new session or continue a paused one first.");
     const solve = db.createSolve(
       session.id,
       scramble,
@@ -502,6 +523,9 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
     if (typeof penalty !== "string" || !PENALTIES.has(penalty as Penalty)) {
       throw new ApiError(400, "Unknown penalty.");
     }
+    if (!db.solveBelongsToActiveSession(c.req.param("id"), account.id)) {
+      throw new ApiError(409, "Only solves in the active session can be changed.");
+    }
     const solve = db.updateSolvePenalty(c.req.param("id"), account.id, penalty as Penalty, clock());
     if (!solve) throw new ApiError(404, "Solve not found.");
     return c.json({ solve });
@@ -509,6 +533,9 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
 
   app.delete("/api/solves/:id", (c) => {
     const account = requireAccount(c);
+    if (!db.solveBelongsToActiveSession(c.req.param("id"), account.id)) {
+      throw new ApiError(409, "Only solves in the active session can be deleted.");
+    }
     const deleted = db.deleteSolve(c.req.param("id"), account.id);
     if (!deleted) throw new ApiError(404, "Solve not found.");
     return c.json({ ok: true });

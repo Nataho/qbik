@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 describe("QbikDb migrations", () => {
-  it("infers category and puzzle for legacy sessions from their latest solve", () => {
+  it("keeps ended sessions and deletes unfinished legacy sessions once", () => {
     const dir = mkdtempSync(join(tmpdir(), "qbik-db-test-"));
     dirs.push(dir);
     const path = join(dir, "legacy.db");
@@ -27,7 +27,7 @@ describe("QbikDb migrations", () => {
       );
       CREATE TABLE solves (
         id TEXT PRIMARY KEY,
-        session_id TEXT NOT NULL,
+        session_id TEXT NOT NULL REFERENCES solve_sessions(id) ON DELETE CASCADE,
         scramble TEXT NOT NULL,
         raw_ms INTEGER NOT NULL,
         penalty TEXT NOT NULL DEFAULT 'none',
@@ -49,9 +49,31 @@ describe("QbikDb migrations", () => {
     const db = new QbikDb(path);
     try {
       expect(db.getSession("s1")).toMatchObject({ category: "one-hand", puzzle: "2x2" });
-      expect(db.getSession("s2")).toMatchObject({ category: "blindfolded", puzzle: "4x4" });
+      expect(db.getSession("s1")?.status).toBe("ended");
+      expect(db.getSession("s2")).toBeNull();
+      expect(db.listSolves("s2")).toEqual([]);
     } finally {
       db.close();
+    }
+  });
+
+  it("does not repeat the unfinished-session cleanup on later startups", () => {
+    const dir = mkdtempSync(join(tmpdir(), "qbik-db-test-"));
+    dirs.push(dir);
+    const path = join(dir, "fresh.db");
+    const first = new QbikDb(path);
+    const account = first.createAccount({ kind: "guest", now: 1 });
+    const session = first.startSession(account.id, 2, "one-hand", "3x3");
+    first.close();
+
+    const second = new QbikDb(path);
+    try {
+      expect(second.getActiveSession(account.id)).toMatchObject({
+        id: session.id,
+        status: "active",
+      });
+    } finally {
+      second.close();
     }
   });
 });

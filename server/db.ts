@@ -10,6 +10,7 @@ import type {
   Puzzle,
   SavedExampleDto,
   SessionCategorySummaryDto,
+  SessionStatus,
   SessionSummaryDto,
   SolveCategory,
   SolveDto,
@@ -54,6 +55,7 @@ export interface SessionRow {
   name: string;
   category: SolveCategory;
   puzzle: Puzzle;
+  status: SessionStatus;
   started_at: number;
   ended_at: number | null;
 }
@@ -84,6 +86,7 @@ interface SessionSummaryRow {
   name: string;
   category: SolveCategory;
   puzzle: Puzzle;
+  status: SessionStatus;
   started_at: number;
   ended_at: number | null;
   solve_count: number;
@@ -151,6 +154,7 @@ CREATE TABLE IF NOT EXISTS solve_sessions (
   name TEXT NOT NULL,
   category TEXT NOT NULL DEFAULT 'random',
   puzzle TEXT NOT NULL DEFAULT '3x3',
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'ended')),
   started_at INTEGER NOT NULL,
   ended_at INTEGER
 );
@@ -203,6 +207,11 @@ CREATE TABLE IF NOT EXISTS timer_settings (
   hide_timer INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS app_migrations (
+  version TEXT PRIMARY KEY,
+  applied_at INTEGER NOT NULL
+);
 `;
 
 function toSolveDto(row: SolveRow): SolveDto {
@@ -233,6 +242,10 @@ export class QbikDb {
     this.db.exec(SCHEMA);
     this.migrateSolveTags();
     this.migrateSessionTags();
+    this.migrateSessionLifecycle();
+    this.db.exec(
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_solve_sessions_one_active ON solve_sessions(account_id) WHERE status = 'active'",
+    );
   }
 
   private migrateSolveTags(): void {
@@ -273,6 +286,34 @@ export class QbikDb {
               puzzle
             )
       `);
+    }
+  }
+
+  private migrateSessionLifecycle(): void {
+    const columns = this.db.prepare("PRAGMA table_info(solve_sessions)").all() as { name: string }[];
+    if (columns.some((column) => column.name === "status")) return;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.exec(
+        "ALTER TABLE solve_sessions ADD COLUMN status TEXT NOT NULL DEFAULT 'paused'",
+      );
+      this.db.exec(
+        "UPDATE solve_sessions SET status = CASE WHEN ended_at IS NULL THEN 'active' ELSE 'ended' END",
+      );
+      const alreadyApplied = this.db
+        .prepare("SELECT 1 FROM app_migrations WHERE version = ?")
+        .get("delete-unfinished-sessions-v1");
+      if (!alreadyApplied) {
+        // The user explicitly chose to discard unfinished sessions during this one-time upgrade.
+        this.db.prepare("DELETE FROM solve_sessions WHERE status = 'active'").run();
+        this.db
+          .prepare("INSERT INTO app_migrations (version, applied_at) VALUES (?, ?)")
+          .run("delete-unfinished-sessions-v1", Date.now());
+      }
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
     }
   }
 
@@ -418,7 +459,7 @@ export class QbikDb {
       (this.db
         .prepare(
           `SELECT * FROM solve_sessions
-           WHERE account_id = ? AND ended_at IS NULL
+           WHERE account_id = ? AND status = 'active'
            ORDER BY started_at DESC LIMIT 1`,
         )
         .get(accountId) as SessionRow | undefined) ?? null
@@ -433,68 +474,98 @@ export class QbikDb {
     );
   }
 
-  ensureActiveSession(accountId: string, now: number): SessionRow {
-    const existing = this.getActiveSession(accountId);
-    if (existing) return existing;
-    const count = this.count(
-      "SELECT COUNT(*) AS count FROM solve_sessions WHERE account_id = ?",
-      accountId,
-    );
-    const id = crypto.randomUUID();
-    this.db
-      .prepare(
-        `INSERT INTO solve_sessions
-          (id, account_id, name, category, puzzle, started_at, ended_at)
-         VALUES (?, ?, ?, ?, ?, ?, NULL)`,
-      )
-      .run(id, accountId, `Session ${count + 1}`, DEFAULT_CATEGORY, DEFAULT_PUZZLE, now);
-    return this.getSession(id)!;
-  }
-
-  resetActiveSession(
+  startSession(
     accountId: string,
     now: number,
     category: SolveCategory = DEFAULT_CATEGORY,
     puzzle: Puzzle = DEFAULT_PUZZLE,
   ): SessionRow {
-    const current = this.ensureActiveSession(accountId, now);
-    const solveCount = this.count("SELECT COUNT(*) AS count FROM solves WHERE session_id = ?", current.id);
-    if (solveCount === 0) {
-      this.db
-        .prepare("UPDATE solve_sessions SET category = ?, puzzle = ? WHERE id = ?")
-        .run(category, puzzle, current.id);
-      return this.getSession(current.id)!;
-    }
-
-    const sessionCount = this.count(
-      "SELECT COUNT(*) AS count FROM solve_sessions WHERE account_id = ?",
-      accountId,
-    );
-    const newId = crypto.randomUUID();
+    const current = this.getActiveSession(accountId);
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      this.db.prepare("UPDATE solve_sessions SET ended_at = ? WHERE id = ?").run(now, current.id);
+      if (current) {
+        const solveCount = this.count(
+          "SELECT COUNT(*) AS count FROM solves WHERE session_id = ?",
+          current.id,
+        );
+        if (solveCount === 0) {
+          this.db
+            .prepare("UPDATE solve_sessions SET category = ?, puzzle = ? WHERE id = ?")
+            .run(category, puzzle, current.id);
+          this.db.exec("COMMIT");
+          return this.getSession(current.id)!;
+        }
+        this.db
+          .prepare("UPDATE solve_sessions SET status = 'paused' WHERE id = ?")
+          .run(current.id);
+      }
+      const sessionCount = this.count(
+        "SELECT COUNT(*) AS count FROM solve_sessions WHERE account_id = ?",
+        accountId,
+      );
+      const newId = crypto.randomUUID();
       this.db
         .prepare(
           `INSERT INTO solve_sessions
-            (id, account_id, name, category, puzzle, started_at, ended_at)
-           VALUES (?, ?, ?, ?, ?, ?, NULL)`,
+            (id, account_id, name, category, puzzle, status, started_at, ended_at)
+           VALUES (?, ?, ?, ?, ?, 'active', ?, NULL)`,
         )
         .run(newId, accountId, `Session ${sessionCount + 1}`, category, puzzle, now);
       this.db.exec("COMMIT");
+      return this.getSession(newId)!;
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
     }
-    return this.getSession(newId)!;
   }
 
-  importGuestSessions(guestId: string, userId: string, now: number): void {
+  endActiveSession(accountId: string, now: number): SessionRow | null {
+    const active = this.getActiveSession(accountId);
+    if (!active) return null;
+    this.db
+      .prepare("UPDATE solve_sessions SET status = 'ended', ended_at = ? WHERE id = ?")
+      .run(now, active.id);
+    return this.getSession(active.id);
+  }
+
+  continueSession(accountId: string, sessionId: string): SessionRow | null {
+    const target = this.getSessionForAccount(sessionId, accountId);
+    if (!target || target.status !== "paused") return null;
+    const active = this.getActiveSession(accountId);
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      if (active && active.id !== target.id) {
+        const count = this.count(
+          "SELECT COUNT(*) AS count FROM solves WHERE session_id = ?",
+          active.id,
+        );
+        if (count === 0) {
+          this.db.prepare("DELETE FROM solve_sessions WHERE id = ?").run(active.id);
+        } else {
+          this.db
+            .prepare("UPDATE solve_sessions SET status = 'paused' WHERE id = ?")
+            .run(active.id);
+        }
+      }
+      this.db
+        .prepare("UPDATE solve_sessions SET status = 'active', ended_at = NULL WHERE id = ?")
+        .run(target.id);
+      this.db.exec("COMMIT");
+      return this.getSession(target.id)!;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  importGuestSessions(guestId: string, userId: string): void {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       this.db
-        .prepare("UPDATE solve_sessions SET ended_at = ? WHERE account_id = ? AND ended_at IS NULL")
-        .run(now, guestId);
+        .prepare(
+          "UPDATE solve_sessions SET status = 'paused' WHERE account_id = ? AND status = 'active'",
+        )
+        .run(guestId);
       this.db
         .prepare("UPDATE solve_sessions SET account_id = ?, name = 'Guest · ' || name WHERE account_id = ?")
         .run(userId, guestId);
@@ -512,9 +583,22 @@ export class QbikDb {
       name: session.name,
       category: session.category,
       puzzle: session.puzzle,
+      status: session.status,
       startedAt: session.started_at,
+      endedAt: session.ended_at,
       solveCount: this.count("SELECT COUNT(*) AS count FROM solves WHERE session_id = ?", session.id),
     };
+  }
+
+  solveBelongsToActiveSession(solveId: string, accountId: string): boolean {
+    const row = this.db
+      .prepare(
+        `SELECT 1 FROM solves s
+         JOIN solve_sessions ss ON ss.id = s.session_id
+         WHERE s.id = ? AND ss.account_id = ? AND ss.status = 'active'`,
+      )
+      .get(solveId, accountId);
+    return Boolean(row);
   }
 
   listSessionSummaries(accountId: string): SessionSummaryDto[] {
@@ -525,6 +609,7 @@ export class QbikDb {
            ss.name,
            ss.category,
            ss.puzzle,
+           ss.status,
            ss.started_at,
            ss.ended_at,
            COUNT(s.id) AS solve_count,
@@ -598,13 +683,14 @@ export class QbikDb {
       name: row.name,
       category: row.category,
       puzzle: row.puzzle,
+      status: row.status,
       startedAt: row.started_at,
       endedAt: row.ended_at,
       solveCount: Number(row.solve_count ?? 0),
       dnfCount: Number(row.dnf_count ?? 0),
       bestMs: row.best_ms === null ? null : Number(row.best_ms),
       meanMs: row.mean_ms === null ? null : Number(row.mean_ms),
-      isActive: row.ended_at === null,
+      isActive: row.status === "active",
       categories: categoriesFor(row.id),
     }));
   }

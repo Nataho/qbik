@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { CATEGORY_LABELS, PUZZLE_LABELS } from "../../shared/events";
 import { formatStat } from "../../shared/time";
 import type {
+  CurrentSessionDto,
   PersonalBestDto,
   Puzzle,
   SolveCategory,
@@ -17,8 +18,11 @@ interface StatsPanelProps {
   solveCount: number;
   category: SolveCategory;
   puzzle: Puzzle;
+  session: CurrentSessionDto | null;
   personalBest: PersonalBestDto | null;
+  pbInSession: boolean;
   onNewSession(): void;
+  onEndSession(): void;
   inspectionEnabled: boolean;
   hideTimer: boolean;
   onInspectionChange(enabled: boolean): void;
@@ -26,19 +30,16 @@ interface StatsPanelProps {
   disabled?: boolean;
 }
 
-function personalMean(personalBest: PersonalBestDto | null): StatValue {
-  if (!personalBest) return null;
-  if (personalBest.meanMs !== null) return personalBest.meanMs;
-  return personalBest.dnfCount > 0 ? "dnf" : null;
-}
-
 export function StatsPanel({
   stats,
   solveCount,
   category,
   puzzle,
+  session,
   personalBest,
+  pbInSession,
   onNewSession,
+  onEndSession,
   inspectionEnabled,
   hideTimer,
   onInspectionChange,
@@ -48,11 +49,8 @@ export function StatsPanel({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const rows: { key: string; label: string; value: StatValue }[] = [
     { key: "pb", label: "PB", value: personalBest?.bestMs ?? null },
-    { key: "bestAo5", label: "Best Ao5", value: stats.bestAo5 },
-    { key: "bestAo12", label: "Best Ao12", value: stats.bestAo12 },
     { key: "sessionMean", label: "Session avg", value: stats.mean },
-    { key: "allTimeMean", label: "All-time avg", value: personalMean(personalBest) },
-    { key: "sessionBest", label: "Session best", value: stats.best },
+    { key: "sessionBest", label: "Best", value: stats.best },
   ];
 
   const dnfNote =
@@ -65,14 +63,14 @@ export function StatsPanel({
       <div className="panel-heading">
         <div>
           <div className="eyebrow">Stats</div>
-          <h2>
-            {CATEGORY_LABELS[category]} · {PUZZLE_LABELS[puzzle]}
-          </h2>
+          <h2>{session?.name ?? "No active session"}</h2>
         </div>
         <div className="stats-panel-tools">
-          <span className="panel-count">
-            {solveCount} {solveCount === 1 ? "solve" : "solves"}
-          </span>
+          {session ? (
+            <span className="panel-count">
+              {solveCount} {solveCount === 1 ? "solve" : "solves"}
+            </span>
+          ) : null}
           <button
             type="button"
             className="icon-button stats-settings-button"
@@ -135,6 +133,16 @@ export function StatsPanel({
         </div>
       </div>
 
+      {session ? (
+        <div className="session-setup-status">
+          <span className="session-status-dot" />
+          <span>
+            {CATEGORY_LABELS[category]} · {PUZZLE_LABELS[puzzle]} · Active
+          </span>
+        </div>
+      ) : (
+        <p className="session-empty-hint">Start a session or continue a paused one.</p>
+      )}
       <div className="session-setup-buttons">
         <button
           type="button"
@@ -164,6 +172,17 @@ export function StatsPanel({
         </button>
       </div>
 
+      <div className="session-controls">
+        <button type="button" className="text-button" onClick={onNewSession} disabled={disabled}>
+          {session ? "New session" : "Start session"}
+        </button>
+        {session ? (
+          <button type="button" className="text-button text-button--muted" onClick={onEndSession} disabled={disabled}>
+            End session
+          </button>
+        ) : null}
+      </div>
+
       <div className="stats-grid">
         {rows.map((row) => {
           const isDnf = row.value === "dnf";
@@ -171,8 +190,10 @@ export function StatsPanel({
             <div
               className={`stat-row${
                 row.key === "pb"
-                  ? " stat-row--pb"
-                  : row.key === "sessionBest"
+                  ? pbInSession
+                    ? " stat-row--pb"
+                    : " stat-row--pb-muted"
+                  : row.key === "sessionBest" && row.value !== null
                     ? " stat-row--session-best"
                     : ""
               }`}

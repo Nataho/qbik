@@ -1,22 +1,50 @@
-import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
-import { Spinner, ArrowRightIcon, CubeMark } from "../components/icons";
+import { useApp } from "../AppContext";
+import { ArrowRightIcon, CubeMark, Spinner } from "../components/icons";
 import { CategoryIcon, Cube3D } from "../components/SessionVisuals";
+import { SessionDetailDialog } from "../components/SessionDetailDialog";
 import { CATEGORY_LABELS, PUZZLE_LABELS } from "../../shared/events";
-import { formatDateRange, formatStat } from "../../shared/time";
-import type { PersonalBestDto, SessionSummaryDto } from "../../shared/types";
+import { formatDate, formatDateRange, formatStat } from "../../shared/time";
+import type { PersonalBestDto, Puzzle, SessionSummaryDto, SolveCategory, SolveDto } from "../../shared/types";
+
+interface SessionEvent {
+  category: SolveCategory;
+  puzzle: Puzzle;
+}
 
 function personalMean(personalBest: PersonalBestDto) {
   if (personalBest.meanMs !== null) return personalBest.meanMs;
   return personalBest.dnfCount > 0 ? "dnf" : null;
 }
 
+function eventName({ category, puzzle }: SessionEvent): string {
+  const dimension = puzzle[0];
+  const cube = `${dimension}x${dimension}x${dimension}`;
+  const suffix =
+    category === "speedsolve"
+      ? ""
+      : category === "one-hand"
+        ? " OH"
+        : category === "blindfolded"
+          ? " BLD"
+          : " Random";
+  return `${cube}${suffix}`;
+}
+
 export function HistoryPage() {
+  const { applySession } = useApp();
+  const navigate = useNavigate();
   const [sessions, setSessions] = useState<SessionSummaryDto[] | null>(null);
   const [personalBests, setPersonalBests] = useState<PersonalBestDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const visibleSessions = sessions?.filter((session) => session.solveCount > 0 || !session.isActive) ?? null;
+  const [selectedEvent, setSelectedEvent] = useState<SessionEvent | null>(null);
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  const [sessionSolves, setSessionSolves] = useState<SolveDto[]>([]);
+  const [selectedSolveId, setSelectedSolveId] = useState<string | null>(null);
+  const [sessionLoading, setSessionLoading] = useState(false);
+  const [sessionBusy, setSessionBusy] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -28,7 +56,7 @@ export function HistoryPage() {
       setSessions(sessionResult.sessions);
       setPersonalBests(bestResult.personalBests);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load your history.");
+      setError(err instanceof Error ? err.message : "Could not load your sessions.");
     }
   }, []);
 
@@ -36,14 +64,83 @@ export function HistoryPage() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!selectedSessionId) return;
+    let active = true;
+    setSessionLoading(true);
+    setSessionSolves([]);
+    setSelectedSolveId(null);
+    void api
+      .session(selectedSessionId)
+      .then(({ solves }) => {
+        if (!active) return;
+        setSessionSolves(solves);
+        setSelectedSolveId(solves.at(-1)?.id ?? null);
+      })
+      .catch((err) => {
+        if (active) {
+          setError(err instanceof Error ? err.message : "Could not load that session.");
+          setSelectedSessionId(null);
+        }
+      })
+      .finally(() => {
+        if (active) setSessionLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedSessionId]);
+
+  const events = useMemo(() => {
+    const groups = new Map<string, SessionEvent>();
+    for (const session of sessions ?? []) {
+      const key = `${session.category}|${session.puzzle}`;
+      groups.set(key, { category: session.category, puzzle: session.puzzle });
+    }
+    return [...groups.values()].sort(
+      (a, b) =>
+        eventName(a).localeCompare(eventName(b), undefined, { numeric: true }) ||
+        CATEGORY_LABELS[a.category].localeCompare(CATEGORY_LABELS[b.category]),
+    );
+  }, [sessions]);
+
+  const eventSessions =
+    sessions?.filter(
+      (session) =>
+        selectedEvent &&
+        session.category === selectedEvent.category &&
+        session.puzzle === selectedEvent.puzzle,
+    ) ?? [];
+  const selectedSession =
+    sessions?.find((session) => session.id === selectedSessionId) ?? null;
+
+  const continueSession = useCallback(
+    async (sessionId: string) => {
+      setSessionBusy(true);
+      try {
+        const { currentSession, solves } = await api.continueSession(sessionId);
+        applySession(currentSession, solves);
+        navigate("/");
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not continue that session.");
+        await load();
+      } finally {
+        setSessionBusy(false);
+      }
+    },
+    [applySession, load, navigate],
+  );
+
   return (
     <div className="page-shell history-page" data-page="history">
       <div className="page-topline">
         <div>
-          <div className="eyebrow eyebrow--accent">Archive</div>
-          <h1>Session history</h1>
+          <div className="eyebrow eyebrow--accent">Sessions</div>
+          <h1>{selectedEvent ? eventName(selectedEvent) : "Choose an event"}</h1>
           <p className="page-lead">
-            Every reset starts a new session and keeps the old one here. The 3D solve replays come next.
+            {selectedEvent
+              ? "Pick a session to review or continue."
+              : "Browse your sessions by cube and solving style."}
           </p>
         </div>
         <Link to="/" className="btn btn--green">
@@ -52,11 +149,125 @@ export function HistoryPage() {
         </Link>
       </div>
 
+      {selectedEvent ? (
+        <div className="session-list-view">
+          <button type="button" className="text-button session-back" onClick={() => setSelectedEvent(null)}>
+            ← All events
+          </button>
+          {error ? (
+            <div className="page-error">
+              <p>{error}</p>
+              <button type="button" className="btn btn--outline" onClick={() => void load()}>
+                Try again
+              </button>
+            </div>
+          ) : null}
+          {eventSessions.length ? (
+            <div className="session-list">
+              {eventSessions.map((session) => (
+                <article className="session-list-row" key={session.id}>
+                  <button
+                    type="button"
+                    className="session-list-main"
+                    onClick={() => setSelectedSessionId(session.id)}
+                  >
+                    <span className={`session-list-status session-list-status--${session.status}`}>
+                      {session.status}
+                    </span>
+                    <span className="session-list-copy">
+                      <strong>{session.name}</strong>
+                      <small>
+                        {session.status === "paused"
+                          ? `Started ${formatDate(session.startedAt)} · Paused`
+                          : formatDateRange(session.startedAt, session.endedAt)}
+                      </small>
+                    </span>
+                    <span className="session-list-count">
+                      {session.solveCount} {session.solveCount === 1 ? "solve" : "solves"}
+                    </span>
+                    <span className="session-list-stat">
+                      <small>Best</small>
+                      <strong>{formatStat(session.bestMs)}</strong>
+                    </span>
+                    <span className="session-list-stat">
+                      <small>Average</small>
+                      <strong>{formatStat(session.meanMs ?? (session.dnfCount ? "dnf" : null))}</strong>
+                    </span>
+                  </button>
+                  {session.status === "paused" ? (
+                    <button
+                      type="button"
+                      className="text-button session-continue"
+                      disabled={sessionBusy}
+                      onClick={() => void continueSession(session.id)}
+                    >
+                      {sessionBusy ? "Continuing…" : "Continue"}
+                    </button>
+                  ) : null}
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="page-empty">
+              <p>No sessions for this event yet.</p>
+            </div>
+          )}
+        </div>
+      ) : error ? (
+        <div className="page-error">
+          <p>{error}</p>
+          <button type="button" className="btn btn--outline" onClick={() => void load()}>
+            Try again
+          </button>
+        </div>
+      ) : sessions === null ? (
+        <div className="page-loading">
+          <Spinner />
+          <span>Loading sessions…</span>
+        </div>
+      ) : events.length === 0 ? (
+        <div className="page-empty">
+          <CubeMark size={42} />
+          <h2>No sessions yet</h2>
+          <p>Start a session on the timer page. It will appear here.</p>
+          <Link to="/" className="btn btn--green">
+            Start solving
+            <ArrowRightIcon />
+          </Link>
+        </div>
+      ) : (
+        <div className="event-gallery">
+          {events.map((event) => {
+            const count =
+              sessions?.filter(
+                (session) =>
+                  session.category === event.category && session.puzzle === event.puzzle,
+              ).length ?? 0;
+            return (
+              <button
+                type="button"
+                key={`${event.category}-${event.puzzle}`}
+                className="event-card"
+                onClick={() => setSelectedEvent(event)}
+              >
+                <Cube3D puzzle={event.puzzle} size="lg" />
+                <span className="event-card-category">
+                  <CategoryIcon category={event.category} size={18} />
+                  {CATEGORY_LABELS[event.category]}
+                </span>
+                <strong>{eventName(event)}</strong>
+                <small>{count} {count === 1 ? "session" : "sessions"}</small>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {personalBests && personalBests.length > 0 ? (
-        <section className="panel personal-bests" aria-label="Personal bests">
+        <section className="personal-bests" aria-label="Personal bests">
           <div className="panel-heading">
             <div>
-              <div className="eyebrow">All sessions</div>
+              <div className="eyebrow">Across sessions</div>
               <h2>Personal bests</h2>
             </div>
           </div>
@@ -82,116 +293,19 @@ export function HistoryPage() {
         </section>
       ) : null}
 
-      {error ? (
-        <div className="page-error">
-          <p>{error}</p>
-          <button type="button" className="btn btn--outline" onClick={() => void load()}>
-            Try again
-          </button>
-        </div>
-      ) : visibleSessions === null ? (
-        <div className="page-loading">
-          <Spinner />
-          <span>Loading sessions…</span>
-        </div>
-      ) : visibleSessions.length === 0 ? (
-        <div className="page-empty">
-          <CubeMark size={42} />
-          <h2>No sessions yet</h2>
-          <p>Finish a session, press Reset session, and it will appear here.</p>
-          <Link to="/" className="btn btn--green">
-            Start solving
-            <ArrowRightIcon />
-          </Link>
-        </div>
-      ) : (
-        <div className="history-grid">
-          {visibleSessions.map((session) => (
-            <article
-              key={session.id}
-              className={`history-card${session.isActive ? " is-current" : ""}`}
-            >
-              <div className="history-card-top">
-                <div>
-                  <div className="history-card-kicker">
-                    {session.isActive ? <span className="current-badge">Current</span> : "Archived"}
-                  </div>
-                  <h2>{session.name}</h2>
-                  <p>{formatDateRange(session.startedAt, session.endedAt)}</p>
-                  <div className="history-session-setup">
-                    <span className="history-session-tag">
-                      <CategoryIcon category={session.category} size={15} />
-                      {CATEGORY_LABELS[session.category]}
-                    </span>
-                    <span className="history-session-tag">
-                      <Cube3D puzzle={session.puzzle} size="xs" spin={false} />
-                      {PUZZLE_LABELS[session.puzzle]}
-                    </span>
-                  </div>
-                </div>
-                <span className="history-count">{session.solveCount}</span>
-              </div>
-
-              <div className="history-stats">
-                <div>
-                  <span>Best</span>
-                  <strong>{formatStat(session.bestMs)}</strong>
-                </div>
-                <div>
-                  <span>Average</span>
-                  <strong>
-                    {formatStat(
-                      session.meanMs === null && session.dnfCount > 0 ? "dnf" : session.meanMs,
-                    )}
-                  </strong>
-                </div>
-                <div>
-                  <span>DNFs</span>
-                  <strong className={session.dnfCount > 0 ? "is-dnf" : ""}>
-                    {session.dnfCount}
-                  </strong>
-                </div>
-              </div>
-
-              {session.categories.length > 0 ? (
-                <div className="history-categories">
-                  <div className="history-categories-head">
-                    <span>Category</span>
-                    <span>Best</span>
-                    <span>Ao5</span>
-                    <span>Ao12</span>
-                    <span>Avg</span>
-                  </div>
-                  {session.categories.map((entry) => (
-                    <div
-                      className="history-category-row"
-                      key={`${entry.category}-${entry.puzzle}`}
-                    >
-                      <span className="history-category-type">
-                        <strong>{CATEGORY_LABELS[entry.category]}</strong>
-                        <span>
-                          {PUZZLE_LABELS[entry.puzzle]} · {entry.solveCount}
-                        </span>
-                      </span>
-                      <span>{formatStat(entry.bestMs)}</span>
-                      <span>{formatStat(entry.bestAo5)}</span>
-                      <span>{formatStat(entry.bestAo12)}</span>
-                      <span>
-                        {formatStat(entry.meanMs ?? (entry.dnfCount > 0 ? "dnf" : null))}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-
-              <div className="history-card-footer">
-                <span>{session.solveCount === 1 ? "1 solve" : `${session.solveCount} solves`}</span>
-                <span className="history-soon">3D replay soon</span>
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
+      <SessionDetailDialog
+        open={selectedSessionId !== null}
+        session={selectedSession}
+        solves={sessionSolves}
+        selectedId={selectedSolveId}
+        loading={sessionLoading}
+        busy={sessionBusy}
+        onSelect={setSelectedSolveId}
+        onContinue={() => {
+          if (selectedSessionId) void continueSession(selectedSessionId);
+        }}
+        onClose={() => setSelectedSessionId(null)}
+      />
     </div>
   );
 }

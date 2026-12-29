@@ -17,10 +17,9 @@ function releasePointerFocus(event: MouseEvent<HTMLAnchorElement>) {
 }
 
 export function Header() {
-  const { me, currentSession, solves } = useApp();
+  const { me } = useApp();
   const displayName = me?.kind === "user" ? me.username : "Guest";
   const initial = displayName?.slice(0, 1).toUpperCase() ?? "G";
-  const solveCount = solves.length || currentSession?.solveCount || 0;
 
   return (
     <header className="app-header">
@@ -29,13 +28,6 @@ export function Header() {
           <CubeMark />
           <span className="brand-word">QBIK</span>
         </Link>
-        {currentSession ? (
-          <span className="session-chip" title="Current solve session">
-            <span className="session-chip-dot" />
-            {currentSession.name}
-            <span className="session-chip-count">{solveCount}</span>
-          </span>
-        ) : null}
       </div>
 
       <nav className="main-nav" aria-label="Main navigation">

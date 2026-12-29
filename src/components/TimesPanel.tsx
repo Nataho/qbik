@@ -3,7 +3,6 @@ import { CATEGORY_LABELS, PUZZLE_LABELS } from "../../shared/events";
 import { computeSolveHighlights } from "../../shared/highlights";
 import type { CurrentSessionDto, PersonalBestDto, SolveDto } from "../../shared/types";
 import { formatDateTime, formatSolve } from "../../shared/time";
-import { TrashIcon } from "./icons";
 
 interface TimesPanelProps {
   session: CurrentSessionDto | null;
@@ -11,7 +10,6 @@ interface TimesPanelProps {
   personalBests: PersonalBestDto[] | null;
   selectedId: string | null;
   onSelect(id: string): void;
-  onDelete(id: string): void;
   disabled?: boolean;
 }
 
@@ -21,7 +19,6 @@ export function TimesPanel({
   personalBests,
   selectedId,
   onSelect,
-  onDelete,
   disabled = false,
 }: TimesPanelProps) {
   const listRef = useRef<HTMLDivElement>(null);
@@ -69,20 +66,14 @@ export function TimesPanel({
           solves.map((solve, index) => {
             const selected = solve.id === selectedId;
             return (
-              <div
+              <button
+                type="button"
                 key={solve.id}
-                className={`solve-row${selected ? " is-selected" : ""}${solve.penalty === "dnf" ? " is-dnf" : ""}`}
-                role="button"
-                tabIndex={0}
-                aria-pressed={selected}
+                className={`solve-row${solve.penalty === "dnf" ? " is-dnf" : ""}`}
+                aria-label={`Solve ${index + 1}, ${formatSolve(solve)}. Open details.`}
+                aria-current={selected ? "true" : undefined}
+                disabled={disabled}
                 onClick={() => onSelect(solve.id)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    onSelect(solve.id);
-                  }
-                }}
                 title={`${formatDateTime(solve.createdAt)} · ${CATEGORY_LABELS[solve.category]} · ${PUZZLE_LABELS[solve.puzzle]} · ${solve.scramble}`}
               >
                 <span className="solve-index">{index + 1}</span>
@@ -101,24 +92,11 @@ export function TimesPanel({
                   <span className="tag tag--category">{CATEGORY_LABELS[solve.category]}</span>
                   <span className="tag tag--puzzle">{PUZZLE_LABELS[solve.puzzle]}</span>
                 </span>
-                <button
-                  type="button"
-                  className="solve-delete"
-                  aria-label={`Delete solve ${index + 1}`}
-                  disabled={disabled}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onDelete(solve.id);
-                  }}
-                >
-                  <TrashIcon />
-                </button>
-              </div>
+              </button>
             );
           })
         )}
       </div>
-      <div className="list-fade" aria-hidden="true" />
     </section>
   );
 }

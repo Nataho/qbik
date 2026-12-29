@@ -28,7 +28,7 @@ interface AppContextValue {
   addSolve(solve: SolveDto): void;
   updateSolve(solve: SolveDto): void;
   removeSolve(id: string): void;
-  applySessionReset(session: CurrentSessionDto, solves: SolveDto[]): void;
+  applySession(session: CurrentSessionDto | null, solves: SolveDto[]): void;
   logout(): Promise<void>;
 }
 
@@ -81,7 +81,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
-  const applySessionReset = useCallback((session: CurrentSessionDto, nextSolves: SolveDto[]) => {
+  const applySession = useCallback((session: CurrentSessionDto | null, nextSolves: SolveDto[]) => {
     setCurrentSession(session);
     setSolves(nextSolves);
   }, []);
@@ -104,7 +104,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       addSolve,
       updateSolve,
       removeSolve,
-      applySessionReset,
+      applySession,
       logout,
     }),
     [
@@ -118,7 +118,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       addSolve,
       updateSolve,
       removeSolve,
-      applySessionReset,
+      applySession,
       logout,
     ],
   );

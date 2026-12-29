@@ -91,8 +91,8 @@ export function SessionSetupDialog({
           {view === "summary" ? (
             <>
               <p className="session-setup-lead">
-                Pick what this session is. Category and cube stay fixed until you start the next
-                session.
+                Choose the category and cube for this session. They stay fixed until you switch
+                sessions.
               </p>
               <div className="session-setup-tiles">
                 <button
@@ -123,10 +123,10 @@ export function SessionSetupDialog({
               {currentSessionName ? (
                 <p className="modal-hint session-setup-note">
                   {currentSolveCount > 0
-                    ? `${currentSessionName} and its ${currentSolveCount} ${
+                    ? `${currentSessionName} will pause with its ${currentSolveCount} ${
                         currentSolveCount === 1 ? "solve" : "solves"
-                      } will stay in History.`
-                    : `${currentSessionName} is empty, so it will simply switch to this setup.`}
+                      }. You can continue it later.`
+                    : `${currentSessionName} is empty, so its setup will be replaced.`}
                 </p>
               ) : null}
             </>

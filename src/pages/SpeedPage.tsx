@@ -1,19 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useApp } from "../AppContext";
-import { PenaltyBar } from "../components/PenaltyBar";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ScrambleCard } from "../components/ScrambleCard";
 import { SessionSetupDialog } from "../components/SessionSetupDialog";
+import { SolveDetailDialog } from "../components/SolveDetailDialog";
 import { StatsPanel } from "../components/StatsPanel";
 import { Timer } from "../components/Timer";
 import { TimesPanel } from "../components/TimesPanel";
 import { useToast } from "../components/ToastProvider";
-import {
-  CATEGORY_LABELS,
-  DEFAULT_CATEGORY,
-  DEFAULT_PUZZLE,
-  PUZZLE_LABELS,
-} from "../../shared/events";
+import { CubeMark } from "../components/icons";
+import { CATEGORY_LABELS, DEFAULT_CATEGORY, DEFAULT_PUZZLE, PUZZLE_LABELS } from "../../shared/events";
+import { computeSolveHighlights } from "../../shared/highlights";
 import { computeStatsFor, effectiveMs } from "../../shared/stats";
 import type {
   Penalty,
@@ -31,16 +30,17 @@ export function SpeedPage() {
     addSolve,
     updateSolve,
     removeSolve,
-    applySessionReset,
+    applySession,
   } = useApp();
   const toast = useToast();
 
   const category: SolveCategory = currentSession?.category ?? DEFAULT_CATEGORY;
   const puzzle: Puzzle = currentSession?.puzzle ?? DEFAULT_PUZZLE;
   const [scramble, setScramble] = useState<ScrambleDto | null>(null);
-  const [scrambleLoading, setScrambleLoading] = useState(true);
+  const [scrambleLoading, setScrambleLoading] = useState(false);
   const [scrambleError, setScrambleError] = useState<string | null>(null);
   const [personalBests, setPersonalBests] = useState<PersonalBestDto[] | null>(null);
+  const [personalBestsReady, setPersonalBestsReady] = useState(false);
   const [timerSettings, setTimerSettings] = useState<TimerSettingsDto>({
     inspectionEnabled: true,
     hideTimer: false,
@@ -49,15 +49,20 @@ export function SpeedPage() {
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
   const [pbCelebration, setPbCelebration] = useState(false);
-  const [sessionSetupOpen, setSessionSetupOpen] = useState(false);
-  const [resetBusy, setResetBusy] = useState(false);
+  const [sessionSetupOpen, setSessionSetupOpen] = useState(() => !currentSession);
+  const [endSessionOpen, setEndSessionOpen] = useState(false);
+  const [sessionBusy, setSessionBusy] = useState(false);
   const scrambleRequest = useRef(0);
 
   const loadScramble = useCallback(async () => {
     const requestId = ++scrambleRequest.current;
     setScramble(null);
-    setScrambleLoading(true);
     setScrambleError(null);
+    if (!currentSession) {
+      setScrambleLoading(false);
+      return;
+    }
+    setScrambleLoading(true);
     try {
       const next = await api.scramble(puzzle);
       if (requestId === scrambleRequest.current) setScramble(next);
@@ -68,14 +73,16 @@ export function SpeedPage() {
     } finally {
       if (requestId === scrambleRequest.current) setScrambleLoading(false);
     }
-  }, [puzzle]);
+  }, [currentSession?.id, puzzle]);
 
   const loadPersonalBests = useCallback(async () => {
     try {
       const response = await api.personalBests();
       setPersonalBests(response.personalBests);
     } catch {
-      // The session stats still work if the personal-best query is unavailable.
+      // Session stats still work if the all-time query is unavailable.
+    } finally {
+      setPersonalBestsReady(true);
     }
   }, []);
 
@@ -90,7 +97,7 @@ export function SpeedPage() {
 
   useEffect(() => {
     void loadScramble();
-  }, [loadScramble, currentSession?.id]);
+  }, [loadScramble]);
 
   useEffect(() => {
     void loadPersonalBests();
@@ -120,7 +127,7 @@ export function SpeedPage() {
 
   useEffect(() => {
     if (selectedId && solves.some((solve) => solve.id === selectedId)) return;
-    setSelectedId(solves.length > 0 ? solves[solves.length - 1]!.id : null);
+    setSelectedId(null);
   }, [solves, selectedId]);
 
   const selectedIndex = selectedId
@@ -129,20 +136,25 @@ export function SpeedPage() {
   const selected = selectedId
     ? (solves.find((solve) => solve.id === selectedId) ?? null)
     : null;
-
+  const solveHighlights = useMemo(
+    () => computeSolveHighlights(solves, personalBests),
+    [solves, personalBests],
+  );
   const personalBest =
     personalBests?.find((best) => best.category === category && best.puzzle === puzzle) ?? null;
+  const pbInSession =
+    currentSession !== null &&
+    personalBest?.bestMs != null &&
+    solves.some((solve) => effectiveMs(solve) === personalBest.bestMs);
 
   const handleSolve = useCallback(
     (rawMs: number, scrambleText: string, penalty: Penalty) => {
       const finalMs = effectiveMs({ rawMs, penalty });
-      const isNewPb =
+      setPbCelebration(
         finalMs !== null &&
-        personalBest?.bestMs !== null &&
-        personalBest?.bestMs !== undefined &&
-        finalMs < personalBest.bestMs;
-      setPbCelebration(isNewPb);
-
+          personalBest?.bestMs != null &&
+          finalMs < personalBest.bestMs,
+      );
       void loadScramble();
       setSaving(true);
       void api
@@ -175,35 +187,39 @@ export function SpeedPage() {
           void loadPersonalBests();
         })
         .catch((error) => {
-          toast.show(error instanceof Error ? error.message : "Could not update that solve.", "error");
+          toast.show(
+            error instanceof Error ? error.message : "Could not update that solve.",
+            "error",
+          );
         });
     },
     [loadPersonalBests, selected, toast, updateSolve],
   );
 
   const handleDelete = useCallback(
-    (id: string) => {
-      setPbCelebration(false);
-      void api
-        .deleteSolve(id)
-        .then(() => {
-          removeSolve(id);
-          void loadPersonalBests();
-        })
-        .catch((error) => {
-          toast.show(error instanceof Error ? error.message : "Could not delete that solve.", "error");
-        });
+    async (id: string): Promise<boolean> => {
+      try {
+        await api.deleteSolve(id);
+        removeSolve(id);
+        setSelectedId(null);
+        setPbCelebration(false);
+        void loadPersonalBests();
+        return true;
+      } catch (error) {
+        toast.show(error instanceof Error ? error.message : "Could not delete that solve.", "error");
+        return false;
+      }
     },
     [loadPersonalBests, removeSolve, toast],
   );
 
-  const confirmReset = useCallback(
+  const startSession = useCallback(
     (nextCategory: SolveCategory, nextPuzzle: Puzzle) => {
-      setResetBusy(true);
+      setSessionBusy(true);
       void api
         .resetSession({ category: nextCategory, puzzle: nextPuzzle })
         .then(({ currentSession: nextSession, solves: nextSolves }) => {
-          applySessionReset(nextSession, nextSolves);
+          applySession(nextSession, nextSolves);
           setSelectedId(null);
           setPbCelebration(false);
           setSessionSetupOpen(false);
@@ -213,45 +229,73 @@ export function SpeedPage() {
           );
         })
         .catch((error) => {
-          toast.show(error instanceof Error ? error.message : "Could not start a new session.", "error");
+          toast.show(error instanceof Error ? error.message : "Could not start a session.", "error");
         })
-        .finally(() => setResetBusy(false));
+        .finally(() => setSessionBusy(false));
     },
-    [applySessionReset, toast],
+    [applySession, toast],
   );
+
+  const endSession = useCallback(() => {
+    setSessionBusy(true);
+    void api
+      .endSession()
+      .then(({ session }) => {
+        applySession(null, []);
+        setSelectedId(null);
+        setPbCelebration(false);
+        setEndSessionOpen(false);
+        toast.show(`${session.name} ended and saved to History.`, "success");
+      })
+      .catch((error) => {
+        toast.show(error instanceof Error ? error.message : "Could not end the session.", "error");
+      })
+      .finally(() => setSessionBusy(false));
+  }, [applySession, toast]);
 
   const solveCount = solves.length;
   const categoryStats = computeStatsFor(solves, category, puzzle);
   const categorySolveCount = solves.filter(
     (solve) => solve.category === category && solve.puzzle === puzzle,
   ).length;
-  const inspectionEnabled =
-    timerSettings.inspectionEnabled && category !== "blindfolded";
-  const previousSessionName = currentSession?.name ?? "This session";
+  const inspectionEnabled = timerSettings.inspectionEnabled && category !== "blindfolded";
 
   return (
-    <div className="speed-page" data-page="speed">
+    <div className={`speed-page${running ? " speed-page--focus" : ""}`} data-page="speed">
       <div className="speed-main">
-        <Timer
-          key={currentSession?.id ?? "session"}
-          scramble={scramble?.scramble ?? null}
-          disabled={!scramble || scrambleLoading || Boolean(scrambleError) || sessionSetupOpen}
-          inspectionEnabled={inspectionEnabled}
-          hideTimer={timerSettings.hideTimer}
-          pbHighlight={pbCelebration}
-          onSolve={handleSolve}
-          onRunningChange={(next) => {
-            setRunning(next);
-            if (next) setPbCelebration(false);
-          }}
-        >
-          <ScrambleCard
-            scramble={scramble}
-            loading={scrambleLoading}
-            error={scrambleError}
-            onRetry={() => void loadScramble()}
+        {currentSession ? (
+          <Timer
+            key={currentSession.id}
+            scramble={scramble?.scramble ?? null}
+            disabled={
+              !scramble ||
+              scrambleLoading ||
+              Boolean(scrambleError) ||
+              sessionSetupOpen ||
+              !personalBestsReady
+            }
+            inspectionEnabled={inspectionEnabled}
+            hideTimer={timerSettings.hideTimer}
+            pbHighlight={pbCelebration}
+            onSolve={handleSolve}
+            onRunningChange={(next) => {
+              setRunning(next);
+              if (next) setPbCelebration(false);
+            }}
           />
-        </Timer>
+        ) : (
+          <div className="speed-no-session">
+            <CubeMark size={42} />
+            <h1>Ready when you are</h1>
+            <p>Start a session, or continue a paused one from Sessions.</p>
+            <button type="button" className="btn btn--accent" onClick={() => setSessionSetupOpen(true)}>
+              Start a session
+            </button>
+            <Link to="/history" className="text-button">
+              Browse sessions
+            </Link>
+          </div>
+        )}
 
         <div className="speed-lower">
           <TimesPanel
@@ -260,7 +304,6 @@ export function SpeedPage() {
             personalBests={personalBests}
             selectedId={selectedId}
             onSelect={setSelectedId}
-            onDelete={handleDelete}
             disabled={running}
           />
           <StatsPanel
@@ -268,42 +311,73 @@ export function SpeedPage() {
             solveCount={categorySolveCount}
             category={category}
             puzzle={puzzle}
+            session={currentSession}
             personalBest={personalBest}
+            pbInSession={pbInSession}
             onNewSession={() => setSessionSetupOpen(true)}
+            onEndSession={() => setEndSessionOpen(true)}
             inspectionEnabled={timerSettings.inspectionEnabled}
             hideTimer={timerSettings.hideTimer}
-            onInspectionChange={(inspectionEnabled) =>
-              updateTimerSettings({ ...timerSettings, inspectionEnabled })
+            onInspectionChange={(enabled) =>
+              updateTimerSettings({ ...timerSettings, inspectionEnabled: enabled })
             }
-            onHideTimerChange={(hideTimer) =>
-              updateTimerSettings({ ...timerSettings, hideTimer })
+            onHideTimerChange={(hidden) =>
+              updateTimerSettings({ ...timerSettings, hideTimer: hidden })
             }
-            disabled={running || saving || resetBusy}
+            disabled={running || saving || sessionBusy}
           />
         </div>
+
+        {currentSession ? (
+          <div className="speed-scramble">
+            <ScrambleCard
+              scramble={scramble}
+              loading={scrambleLoading}
+              error={scrambleError}
+              onRetry={() => void loadScramble()}
+            />
+          </div>
+        ) : null}
       </div>
 
-      <PenaltyBar
-        selected={selected}
-        selectedIndex={selectedIndex}
+      <SolveDetailDialog
+        open={selectedId !== null}
+        solve={selected}
+        highlight={selected ? solveHighlights[selected.id] : undefined}
+        index={selectedIndex}
+        onClose={() => setSelectedId(null)}
         onPenalty={handlePenalty}
-        onReset={() => setSessionSetupOpen(true)}
-        disabled={saving || running}
-        running={running}
+        onDelete={handleDelete}
       />
 
       <SessionSetupDialog
         open={sessionSetupOpen}
-        busy={resetBusy}
+        busy={sessionBusy}
         initialCategory={category}
         initialPuzzle={puzzle}
-        currentSessionName={previousSessionName}
+        currentSessionName={currentSession?.name}
         currentSolveCount={solveCount}
-        onConfirm={confirmReset}
+        onConfirm={startSession}
         onCancel={() => {
-          if (!resetBusy) setSessionSetupOpen(false);
+          if (!sessionBusy) setSessionSetupOpen(false);
         }}
       />
+
+      <ConfirmDialog
+        open={endSessionOpen}
+        title="End this session?"
+        confirmLabel="End session"
+        busy={sessionBusy}
+        onConfirm={endSession}
+        onCancel={() => {
+          if (!sessionBusy) setEndSessionOpen(false);
+        }}
+      >
+        <p>
+          <strong>{currentSession?.name}</strong> will be closed and kept in Sessions. You can no
+          longer add or edit solves in an ended session.
+        </p>
+      </ConfirmDialog>
     </div>
   );
 }

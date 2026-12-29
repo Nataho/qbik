@@ -32,15 +32,6 @@ export function ArrowRightIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function ResetIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" {...props}>
-      <path d="M4.3 6.8A6.5 6.5 0 1 1 3.5 10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-      <path d="M3.2 3.4v4.2h4.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 export function CloseIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>

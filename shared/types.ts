@@ -3,6 +3,7 @@ export type Penalty = "none" | "plus2" | "dnf";
 export type SolveCategory = "speedsolve" | "random" | "one-hand" | "blindfolded";
 
 export type Puzzle = "3x3" | "2x2" | "4x4" | "5x5" | "6x6" | "7x7";
+export type SessionStatus = "active" | "paused" | "ended";
 
 export interface SolveDto {
   id: string;
@@ -39,7 +40,9 @@ export interface CurrentSessionDto {
   name: string;
   category: SolveCategory;
   puzzle: Puzzle;
+  status: SessionStatus;
   startedAt: number;
+  endedAt: number | null;
   solveCount: number;
 }
 
@@ -59,6 +62,7 @@ export interface SessionSummaryDto {
   name: string;
   category: SolveCategory;
   puzzle: Puzzle;
+  status: SessionStatus;
   startedAt: number;
   endedAt: number | null;
   solveCount: number;
@@ -85,7 +89,12 @@ export interface TimerSettingsDto {
 
 export interface BootstrapDto {
   me: MeDto;
-  currentSession: CurrentSessionDto;
+  currentSession: CurrentSessionDto | null;
+  solves: SolveDto[];
+}
+
+export interface SessionDetailDto {
+  session: SessionSummaryDto;
   solves: SolveDto[];
 }
 
