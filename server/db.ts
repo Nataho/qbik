@@ -58,6 +58,7 @@ export interface SessionRow {
   puzzle: Puzzle;
   status: SessionStatus;
   average_type: AverageType;
+  cube_name: string | null;
   started_at: number;
   ended_at: number | null;
 }
@@ -90,6 +91,7 @@ interface SessionSummaryRow {
   puzzle: Puzzle;
   status: SessionStatus;
   average_type: AverageType;
+  cube_name: string | null;
   started_at: number;
   ended_at: number | null;
   solve_count: number;
@@ -159,6 +161,7 @@ CREATE TABLE IF NOT EXISTS solve_sessions (
   puzzle TEXT NOT NULL DEFAULT '3x3',
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'ended')),
   average_type TEXT NOT NULL DEFAULT 'ao5' CHECK (average_type IN ('ao5', 'ao12')),
+  cube_name TEXT,
   started_at INTEGER NOT NULL,
   ended_at INTEGER
 );
@@ -249,6 +252,7 @@ export class QbikDb {
     this.migrateSessionTags();
     this.migrateSessionLifecycle();
     this.migrateSessionAverageType();
+    this.migrateSessionCubeName();
     this.migrateTimerSettings();
     this.db.exec(
       "CREATE UNIQUE INDEX IF NOT EXISTS idx_solve_sessions_one_active ON solve_sessions(account_id) WHERE status = 'active'",
@@ -262,6 +266,13 @@ export class QbikDb {
     }
     if (!columns.some((column) => column.name === "puzzle")) {
       this.db.exec("ALTER TABLE solves ADD COLUMN puzzle TEXT NOT NULL DEFAULT '3x3'");
+    }
+  }
+
+  private migrateSessionCubeName(): void {
+    const columns = this.db.prepare("PRAGMA table_info(solve_sessions)").all() as { name: string }[];
+    if (!columns.some((column) => column.name === "cube_name")) {
+      this.db.exec("ALTER TABLE solve_sessions ADD COLUMN cube_name TEXT");
     }
   }
 
@@ -625,6 +636,27 @@ export class QbikDb {
     };
   }
 
+  listCubeNames(accountId: string): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT DISTINCT cube_name FROM solve_sessions
+         WHERE account_id = ? AND cube_name IS NOT NULL AND cube_name <> ''
+         ORDER BY cube_name COLLATE NOCASE ASC`,
+      )
+      .all(accountId) as { cube_name: string }[];
+    return rows.map((row) => row.cube_name);
+  }
+
+  setSessionCubeName(sessionId: string, accountId: string, cubeName: string | null): boolean {
+    const result = this.db
+      .prepare(
+        `UPDATE solve_sessions SET cube_name = ?
+         WHERE id = ? AND account_id = ? AND status = 'ended'`,
+      )
+      .run(cubeName, sessionId, accountId);
+    return Number(result.changes) === 1;
+  }
+
   solveBelongsToActiveSession(solveId: string, accountId: string): boolean {
     return this.solveSessionStatus(solveId, accountId) === "active";
   }
@@ -650,6 +682,7 @@ export class QbikDb {
            ss.puzzle,
            ss.status,
            ss.average_type,
+           ss.cube_name,
            ss.started_at,
            ss.ended_at,
            COUNT(s.id) AS solve_count,
@@ -725,6 +758,7 @@ export class QbikDb {
       puzzle: row.puzzle,
       status: row.status,
       averageType: row.average_type,
+      cubeName: row.cube_name,
       startedAt: row.started_at,
       endedAt: row.ended_at,
       solveCount: Number(row.solve_count ?? 0),

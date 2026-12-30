@@ -66,6 +66,7 @@ export interface SessionSummaryDto {
   puzzle: Puzzle;
   status: SessionStatus;
   averageType: AverageType;
+  cubeName: string | null;
   startedAt: number;
   endedAt: number | null;
   solveCount: number;

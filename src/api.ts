@@ -160,6 +160,20 @@ export const api = {
     return request(`/api/sessions/${encodeURIComponent(id)}`);
   },
 
+  cubeNames(): Promise<{ cubeNames: string[] }> {
+    return request("/api/cubes");
+  },
+
+  setSessionCube(
+    id: string,
+    cubeName: string,
+  ): Promise<{ session: SessionSummaryDto; cubeNames: string[] }> {
+    return request(`/api/sessions/${encodeURIComponent(id)}/cube`, {
+      method: "PATCH",
+      body: JSON.stringify({ cubeName }),
+    });
+  },
+
   examples(): Promise<{ examples: SavedExampleDto[] }> {
     return request("/api/examples");
   },

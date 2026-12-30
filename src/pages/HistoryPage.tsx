@@ -38,6 +38,7 @@ export function HistoryPage() {
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<SessionSummaryDto[] | null>(null);
   const [personalBests, setPersonalBests] = useState<PersonalBestDto[] | null>(null);
+  const [cubeNames, setCubeNames] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<SessionEvent | null>(null);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
@@ -49,12 +50,14 @@ export function HistoryPage() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [sessionResult, bestResult] = await Promise.all([
+      const [sessionResult, bestResult, cubeResult] = await Promise.all([
         api.sessions(),
         api.personalBests(),
+        api.cubeNames(),
       ]);
       setSessions(sessionResult.sessions);
       setPersonalBests(bestResult.personalBests);
+      setCubeNames(cubeResult.cubeNames);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load your sessions.");
     }
@@ -113,6 +116,25 @@ export function HistoryPage() {
     ) ?? [];
   const selectedSession =
     sessions?.find((session) => session.id === selectedSessionId) ?? null;
+
+  const updateSessionCube = useCallback(
+    async (cubeName: string) => {
+      if (!selectedSessionId) return;
+      try {
+        const response = await api.setSessionCube(selectedSessionId, cubeName);
+        setSessions((current) =>
+          current?.map((session) =>
+            session.id === response.session.id ? response.session : session,
+          ) ?? current,
+        );
+        setCubeNames(response.cubeNames);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not save that cube.");
+        throw err;
+      }
+    },
+    [selectedSessionId],
+  );
 
   const updateSessionPenalty = useCallback(
     async (solveId: string, penalty: Penalty) => {
@@ -204,6 +226,7 @@ export function HistoryPage() {
                         {session.status === "paused"
                           ? `Started ${formatDate(session.startedAt)} · Paused`
                           : formatDateRange(session.startedAt, session.endedAt)}
+                        {session.cubeName ? ` · ${session.cubeName}` : ""}
                       </small>
                     </span>
                     <span className="session-list-count">
@@ -324,8 +347,10 @@ export function HistoryPage() {
         selectedId={selectedSolveId}
         loading={sessionLoading}
         busy={sessionBusy}
+        cubeNames={cubeNames}
         onSelect={setSelectedSolveId}
         onPenalty={updateSessionPenalty}
+        onCubeChange={updateSessionCube}
         onContinue={() => {
           if (selectedSessionId) void continueSession(selectedSessionId);
         }}

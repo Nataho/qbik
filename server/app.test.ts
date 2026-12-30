@@ -243,6 +243,54 @@ describe("Qbik API", () => {
     expect(continueEnded.status).toBe(409);
   });
 
+  it("sets a cube name only after a session ends and lists used cubes", async () => {
+    const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
+    const cookie = cookieFrom(guest);
+    const created = await createSession(app, cookie);
+    const session = (await created.json()) as { currentSession: { id: string } };
+
+    const tooEarly = await jsonRequest(app, `/api/sessions/${session.currentSession.id}/cube`, {
+      method: "PATCH",
+      cookie,
+      body: JSON.stringify({ cubeName: "GAN 12" }),
+    });
+    expect(tooEarly.status).toBe(409);
+
+    await jsonRequest(app, "/api/sessions/end", { method: "POST", cookie });
+    const setCube = await jsonRequest(app, `/api/sessions/${session.currentSession.id}/cube`, {
+      method: "PATCH",
+      cookie,
+      body: JSON.stringify({ cubeName: "  GAN 12  " }),
+    });
+    expect(setCube.status).toBe(200);
+    const setBody = (await setCube.json()) as {
+      session: { cubeName: string };
+      cubeNames: string[];
+    };
+    expect(setBody.session.cubeName).toBe("GAN 12");
+    expect(setBody.cubeNames).toEqual(["GAN 12"]);
+
+    const tooLong = await jsonRequest(app, `/api/sessions/${session.currentSession.id}/cube`, {
+      method: "PATCH",
+      cookie,
+      body: JSON.stringify({ cubeName: "x".repeat(61) }),
+    });
+    expect(tooLong.status).toBe(400);
+
+    const second = await createSession(app, cookie);
+    const secondSession = (await second.json()) as { currentSession: { id: string } };
+    await jsonRequest(app, "/api/sessions/end", { method: "POST", cookie });
+    await jsonRequest(app, `/api/sessions/${secondSession.currentSession.id}/cube`, {
+      method: "PATCH",
+      cookie,
+      body: JSON.stringify({ cubeName: "RS3M" }),
+    });
+    const cubes = await jsonRequest(app, "/api/cubes", { cookie });
+    expect((await cubes.json()) as { cubeNames: string[] }).toEqual({
+      cubeNames: ["GAN 12", "RS3M"],
+    });
+  });
+
   it("promotes a guest to a user without losing solves", async () => {
     const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
     const cookie = cookieFrom(guest);

@@ -59,6 +59,7 @@ export function SpeedPage() {
   const [finishedSession, setFinishedSession] = useState<SessionSummaryDto | null>(null);
   const [finishedSolves, setFinishedSolves] = useState<SolveDto[]>([]);
   const [finishedSelectedId, setFinishedSelectedId] = useState<string | null>(null);
+  const [cubeNames, setCubeNames] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
   const [pbCelebration, setPbCelebration] = useState(false);
@@ -103,6 +104,20 @@ export function SpeedPage() {
   useEffect(() => {
     void loadScramble();
   }, [loadScramble]);
+
+  useEffect(() => {
+    if (!finishedSession) return;
+    let active = true;
+    void api
+      .cubeNames()
+      .then(({ cubeNames: names }) => {
+        if (active) setCubeNames(names);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [finishedSession?.id]);
 
   useEffect(() => {
     void loadPersonalBests();
@@ -319,6 +334,24 @@ export function SpeedPage() {
     void endActiveSession();
   }, [endActiveSession]);
 
+  const updateFinishedCube = useCallback(
+    async (cubeName: string) => {
+      if (!finishedSession) return;
+      try {
+        const response = await api.setSessionCube(finishedSession.id, cubeName);
+        setFinishedSession(response.session);
+        setCubeNames(response.cubeNames);
+      } catch (error) {
+        toast.show(
+          error instanceof Error ? error.message : "Could not save that cube.",
+          "error",
+        );
+        throw error;
+      }
+    },
+    [finishedSession, toast],
+  );
+
   const updateFinishedPenalty = useCallback(
     async (solveId: string, penalty: Penalty) => {
       if (!finishedSession) return;
@@ -469,9 +502,11 @@ export function SpeedPage() {
         loading={false}
         busy={false}
         recordDeltas={recordDeltas}
+        cubeNames={cubeNames}
         onSelect={setFinishedSelectedId}
         onContinue={() => {}}
         onPenalty={updateFinishedPenalty}
+        onCubeChange={updateFinishedCube}
         onClose={() => {
           const preset = finishedSession;
           setFinishedSession(null);

@@ -453,6 +453,30 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
     return c.json({ session: summary, solves: db.listSolves(session.id) });
   });
 
+  app.get("/api/cubes", (c) => {
+    const account = requireAccount(c);
+    return c.json({ cubeNames: db.listCubeNames(account.id) });
+  });
+
+  app.patch("/api/sessions/:id/cube", async (c) => {
+    const account = requireAccount(c);
+    const session = db.getSessionForAccount(c.req.param("id"), account.id);
+    if (!session) throw new ApiError(404, "Session not found.");
+    if (session.status !== "ended") {
+      throw new ApiError(409, "Cube can only be added after the session ends.");
+    }
+    const body = await readJson(c);
+    if (typeof body?.cubeName !== "string") throw new ApiError(400, "Cube name is required.");
+    const cubeName = body.cubeName.trim();
+    if (cubeName.length > 60) throw new ApiError(400, "Cube name must be 60 characters or fewer.");
+    if (!db.setSessionCubeName(session.id, account.id, cubeName || null)) {
+      throw new ApiError(409, "Cube can only be added after the session ends.");
+    }
+    const summary = db.listSessionSummaries(account.id).find((item) => item.id === session.id);
+    if (!summary) throw new ApiError(404, "Session not found.");
+    return c.json({ session: summary, cubeNames: db.listCubeNames(account.id) });
+  });
+
   app.post("/api/sessions/:id/continue", (c) => {
     const account = requireAccount(c);
     const session = db.continueSession(account.id, c.req.param("id"));

@@ -16,10 +16,12 @@ interface SessionDetailDialogProps {
   loading: boolean;
   busy: boolean;
   recordDeltas?: RecordDelta[];
+  cubeNames?: string[];
   onSelect(id: string | null): void;
   onContinue(): void;
   onClose(): void;
   onPenalty?(solveId: string, penalty: Penalty): Promise<void> | void;
+  onCubeChange?(cubeName: string): Promise<void> | void;
 }
 
 export function SessionDetailDialog({
@@ -30,13 +32,25 @@ export function SessionDetailDialog({
   loading,
   busy,
   recordDeltas = [],
+  cubeNames = [],
   onSelect,
   onContinue,
   onClose,
   onPenalty,
+  onCubeChange,
 }: SessionDetailDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [penaltyBusy, setPenaltyBusy] = useState(false);
+  const [cubeChoice, setCubeChoice] = useState("");
+  const [addingCube, setAddingCube] = useState(false);
+  const [newCubeName, setNewCubeName] = useState("");
+  const [cubeBusy, setCubeBusy] = useState(false);
+
+  useEffect(() => {
+    setCubeChoice(session?.cubeName ?? "");
+    setAddingCube(false);
+    setNewCubeName("");
+  }, [session?.id, session?.cubeName]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -54,6 +68,23 @@ export function SessionDetailDialog({
   const averageWindow = session?.averageType === "ao12" ? 12 : 5;
   const averageLabel = AVERAGE_LABELS[session?.averageType ?? "ao5"];
   const chosenAverage = trimmedAverage(solves, averageWindow);
+  const availableCubes = Array.from(
+    new Set([...(cubeNames ?? []), ...(session?.cubeName ? [session.cubeName] : [])]),
+  );
+  const canEditCube = session?.status === "ended" && Boolean(onCubeChange);
+  const saveCube = async (name: string) => {
+    if (!onCubeChange || cubeBusy) return;
+    setCubeBusy(true);
+    try {
+      await onCubeChange(name);
+      setAddingCube(false);
+      setNewCubeName("");
+    } catch {
+      // The parent shows the error toast.
+    } finally {
+      setCubeBusy(false);
+    }
+  };
   const canEditPenalty = session?.status === "ended" && Boolean(onPenalty);
   const setPenalty = (penalty: Penalty) => {
     if (!selected || !onPenalty || penaltyBusy) return;
@@ -105,6 +136,68 @@ export function SessionDetailDialog({
                 Started {formatDateTime(session.startedAt)}
                 {session.endedAt !== null ? ` · Ended ${formatDateTime(session.endedAt)}` : ""}
               </p>
+              {canEditCube ? (
+                <div className="session-cube-picker">
+                  <label>
+                    <span className="eyebrow">Cube used</span>
+                    <select
+                      value={cubeChoice}
+                      disabled={cubeBusy}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        if (value === "__new__") {
+                          setCubeChoice("__new__");
+                          setAddingCube(true);
+                          setNewCubeName("");
+                          return;
+                        }
+                        setCubeChoice(value);
+                        setAddingCube(false);
+                        if (value !== (session.cubeName ?? "")) void saveCube(value);
+                      }}
+                    >
+                      <option value="">No cube selected</option>
+                      {availableCubes.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                      <option value="__new__">+ New cube…</option>
+                    </select>
+                  </label>
+                  {addingCube ? (
+                    <form
+                      className="session-cube-new"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const name = newCubeName.trim();
+                        if (name) void saveCube(name);
+                      }}
+                    >
+                      <input
+                        value={newCubeName}
+                        onChange={(event) => setNewCubeName(event.target.value)}
+                        placeholder="Cube name"
+                        maxLength={60}
+                        disabled={cubeBusy}
+                        autoFocus
+                      />
+                      <button
+                        type="submit"
+                        className="btn btn--accent"
+                        disabled={cubeBusy || !newCubeName.trim()}
+                      >
+                        {cubeBusy ? "Saving…" : "Add cube"}
+                      </button>
+                    </form>
+                  ) : null}
+                </div>
+              ) : session.cubeName ? (
+                <div className="session-cube-picker">
+                  <span className="eyebrow">Cube used</span>
+                  <span className="session-cube-current">{session.cubeName}</span>
+                </div>
+              ) : null}
             </div>
             <div className="session-detail-head-actions">
               {session.status === "paused" ? (
