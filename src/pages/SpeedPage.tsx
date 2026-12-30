@@ -140,6 +140,36 @@ export function SpeedPage() {
     personalBest?.bestMs != null &&
     solves.some((solve) => effectiveMs(solve) === personalBest.bestMs);
 
+  const showFinishedSession = useCallback(
+    (session: SessionSummaryDto, endedSolves: SolveDto[], message?: string) => {
+      applySession(null, []);
+      setSelectedId(null);
+      setPbCelebration(false);
+      setEndSessionOpen(false);
+      setFinishedSession(session);
+      setFinishedSolves(endedSolves);
+      setFinishedSelectedId(endedSolves.at(-1)?.id ?? null);
+      toast.show(message ?? `${session.name} ended and saved to History.`, "success");
+    },
+    [applySession, toast],
+  );
+
+  const endActiveSession = useCallback(
+    (message?: string) => {
+      setSessionBusy(true);
+      return api
+        .endSession()
+        .then(({ session, solves: endedSolves }) => {
+          showFinishedSession(session, endedSolves, message);
+        })
+        .catch((error) => {
+          toast.show(error instanceof Error ? error.message : "Could not end the session.", "error");
+        })
+        .finally(() => setSessionBusy(false));
+    },
+    [showFinishedSession, toast],
+  );
+
   const handleSolve = useCallback(
     (rawMs: number, scrambleText: string, penalty: Penalty) => {
       const finalMs = effectiveMs({ rawMs, penalty });
@@ -155,6 +185,12 @@ export function SpeedPage() {
         .then(({ solve }) => {
           addSolve(solve);
           void loadPersonalBests();
+          const target = averageType === "ao5" ? 5 : 12;
+          if (solves.length + 1 === target) {
+            void endActiveSession(
+              `${AVERAGE_LABELS[averageType]} complete · ${currentSession?.name ?? "Session"} ended and saved.`,
+            );
+          }
         })
         .catch((error) => {
           toast.show(
@@ -164,7 +200,17 @@ export function SpeedPage() {
         })
         .finally(() => setSaving(false));
     },
-    [addSolve, loadPersonalBests, loadScramble, personalBest, toast],
+    [
+      addSolve,
+      averageType,
+      currentSession?.name,
+      endActiveSession,
+      loadPersonalBests,
+      loadScramble,
+      personalBest,
+      solves.length,
+      toast,
+    ],
   );
 
   const handlePenalty = useCallback(
@@ -229,24 +275,8 @@ export function SpeedPage() {
   );
 
   const endSession = useCallback(() => {
-    setSessionBusy(true);
-    void api
-      .endSession()
-      .then(({ session, solves: endedSolves }) => {
-        applySession(null, []);
-        setSelectedId(null);
-        setPbCelebration(false);
-        setEndSessionOpen(false);
-        setFinishedSession(session);
-        setFinishedSolves(endedSolves);
-        setFinishedSelectedId(endedSolves.at(-1)?.id ?? null);
-        toast.show(`${session.name} ended and saved to History.`, "success");
-      })
-      .catch((error) => {
-        toast.show(error instanceof Error ? error.message : "Could not end the session.", "error");
-      })
-      .finally(() => setSessionBusy(false));
-  }, [applySession, toast]);
+    void endActiveSession();
+  }, [endActiveSession]);
 
   const solveCount = solves.length;
   const categoryStats = computeStatsFor(solves, category, puzzle);
@@ -267,6 +297,7 @@ export function SpeedPage() {
               scrambleLoading ||
               Boolean(scrambleError) ||
               sessionSetupOpen ||
+              sessionBusy ||
               !personalBestsReady
             }
             inspectionEnabled={inspectionEnabled}
