@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
-import { formatSolve, formatStat, formatDateTime } from "../../shared/time";
+import { formatSolve, formatStat, formatDateTime, formatTime } from "../../shared/time";
 import { trimmedAverage } from "../../shared/stats";
 import { AVERAGE_LABELS, CATEGORY_LABELS, PUZZLE_LABELS } from "../../shared/events";
-import type { SessionSummaryDto, SolveDto } from "../../shared/types";
+import type { RecordDelta, SessionSummaryDto, SolveDto } from "../../shared/types";
 import { CategoryIcon, Cube3D } from "./SessionVisuals";
 import { Spinner } from "./icons";
 
@@ -13,6 +13,7 @@ interface SessionDetailDialogProps {
   selectedId: string | null;
   loading: boolean;
   busy: boolean;
+  recordDeltas?: RecordDelta[];
   onSelect(id: string): void;
   onContinue(): void;
   onClose(): void;
@@ -25,6 +26,7 @@ export function SessionDetailDialog({
   selectedId,
   loading,
   busy,
+  recordDeltas = [],
   onSelect,
   onContinue,
   onClose,
@@ -88,6 +90,20 @@ export function SessionDetailDialog({
               </button>
             </div>
           </div>
+
+          {recordDeltas.length > 0 ? (
+            <div className="session-record-deltas" aria-live="polite">
+              {recordDeltas.map((delta) => (
+                <span
+                  key={delta.label}
+                  className={`record-delta record-delta--${delta.label.toLowerCase()}`}
+                >
+                  New {delta.label} <strong>−{formatTime(delta.deltaMs)}</strong> from the previous
+                  record
+                </span>
+              ))}
+            </div>
+          ) : null}
 
           <div className="session-detail-summary">
             <div><span>Best</span><strong>{formatStat(session.bestMs)}</strong></div>

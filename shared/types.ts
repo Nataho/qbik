@@ -83,6 +83,13 @@ export interface PersonalBestDto {
   dnfCount: number;
   bestMs: number | null;
   meanMs: number | null;
+  bestAo5: StatValue;
+  bestAo12: StatValue;
+}
+
+export interface RecordDelta {
+  label: "PB" | "AO5" | "AO12";
+  deltaMs: number;
 }
 
 export interface TimerSettingsDto {

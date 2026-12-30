@@ -523,6 +523,8 @@ describe("Qbik API", () => {
         puzzle: string;
         bestMs: number | null;
         meanMs: number | null;
+        bestAo5: number | "dnf" | null;
+        bestAo12: number | "dnf" | null;
         solveCount: number;
       }[];
     };
@@ -532,6 +534,8 @@ describe("Qbik API", () => {
     expect(speedBest.bestMs).toBe(10_000);
     expect(speedBest.meanMs).toBe(12_500);
     expect(speedBest.solveCount).toBe(6);
+    expect(speedBest.bestAo5).toBe(12_000);
+    expect(speedBest.bestAo12).toBeNull();
   });
 
   it("starts without an active session, uses Random 3x3 defaults and validates setup", async () => {

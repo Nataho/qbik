@@ -18,7 +18,7 @@ import type {
   TimerSettingsDto,
 } from "../shared/types";
 import { faceletStringToFacelets } from "../shared/cube";
-import { computeStats } from "../shared/stats";
+import { bestTrimmedAverage, computeStats } from "../shared/stats";
 import { DEFAULT_CATEGORY, DEFAULT_PUZZLE, PUZZLES, SOLVE_CATEGORIES } from "../shared/events";
 import {
   DEFAULT_BLD_SETTINGS,
@@ -753,17 +753,57 @@ export class QbikDb {
       )
       .all(accountId) as unknown as PersonalBestRow[];
 
+    const solveRows = this.db
+      .prepare(
+        `SELECT s.* FROM solves s
+         JOIN solve_sessions ss ON ss.id = s.session_id
+         WHERE ss.account_id = ?
+         ORDER BY s.created_at ASC, s.rowid ASC`,
+      )
+      .all(accountId) as unknown as SolveRow[];
+    const byEventSession = new Map<string, Map<string, SolveDto[]>>();
+    for (const solveRow of solveRows) {
+      const solve = toSolveDto(solveRow);
+      const eventKey = `${solve.category}|${solve.puzzle}`;
+      const sessions = byEventSession.get(eventKey) ?? new Map<string, SolveDto[]>();
+      const list = sessions.get(solve.sessionId) ?? [];
+      list.push(solve);
+      sessions.set(solve.sessionId, list);
+      byEventSession.set(eventKey, sessions);
+    }
+    const bestAcrossSessions = (
+      eventKey: string,
+      windowSize: 5 | 12,
+    ): PersonalBestDto["bestAo5"] => {
+      let best: number | null = null;
+      let sawDnf = false;
+      for (const group of byEventSession.get(eventKey)?.values() ?? []) {
+        const value = bestTrimmedAverage(group, windowSize);
+        if (typeof value === "number") {
+          if (best === null || value < best) best = value;
+        } else if (value === "dnf") {
+          sawDnf = true;
+        }
+      }
+      return best ?? (sawDnf ? "dnf" : null);
+    };
+
     const categoryOrder = new Map(SOLVE_CATEGORIES.map((category, index) => [category, index]));
     const puzzleOrder = new Map(PUZZLES.map((puzzle, index) => [puzzle, index]));
     return rows
-      .map((row) => ({
-        category: row.category,
-        puzzle: row.puzzle,
-        solveCount: Number(row.solve_count ?? 0),
-        dnfCount: Number(row.dnf_count ?? 0),
-        bestMs: row.best_ms === null ? null : Number(row.best_ms),
-        meanMs: row.mean_ms === null ? null : Number(row.mean_ms),
-      }))
+      .map((row) => {
+        const eventKey = `${row.category}|${row.puzzle}`;
+        return {
+          category: row.category,
+          puzzle: row.puzzle,
+          solveCount: Number(row.solve_count ?? 0),
+          dnfCount: Number(row.dnf_count ?? 0),
+          bestMs: row.best_ms === null ? null : Number(row.best_ms),
+          meanMs: row.mean_ms === null ? null : Number(row.mean_ms),
+          bestAo5: bestAcrossSessions(eventKey, 5),
+          bestAo12: bestAcrossSessions(eventKey, 12),
+        };
+      })
       .sort(
         (a, b) =>
           (categoryOrder.get(a.category) ?? 99) - (categoryOrder.get(b.category) ?? 99) ||

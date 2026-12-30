@@ -20,12 +20,13 @@ import {
   PUZZLE_LABELS,
 } from "../../shared/events";
 import { computeSolveHighlights } from "../../shared/highlights";
-import { computeStatsFor, effectiveMs } from "../../shared/stats";
+import { computeStatsFor, effectiveMs, trimmedAverage } from "../../shared/stats";
 import type {
   AverageType,
   Penalty,
   PersonalBestDto,
   Puzzle,
+  RecordDelta,
   ScrambleDto,
   SessionSummaryDto,
   SolveCategory,
@@ -61,6 +62,7 @@ export function SpeedPage() {
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
   const [pbCelebration, setPbCelebration] = useState(false);
+  const [recordDeltas, setRecordDeltas] = useState<RecordDelta[]>([]);
   const [sessionSetupOpen, setSessionSetupOpen] = useState(() => !currentSession);
   const [endSessionOpen, setEndSessionOpen] = useState(false);
   const [sessionBusy, setSessionBusy] = useState(false);
@@ -173,11 +175,44 @@ export function SpeedPage() {
   const handleSolve = useCallback(
     (rawMs: number, scrambleText: string, penalty: Penalty) => {
       const finalMs = effectiveMs({ rawMs, penalty });
-      setPbCelebration(
-        finalMs !== null &&
-          personalBest?.bestMs != null &&
-          finalMs < personalBest.bestMs,
+      const pbDeltaMs =
+        finalMs !== null && personalBest?.bestMs != null && finalMs < personalBest.bestMs
+          ? personalBest.bestMs - finalMs
+          : null;
+      const pendingSolve: SolveDto = {
+        id: "pending",
+        sessionId: currentSession?.id ?? "",
+        scramble: scrambleText,
+        rawMs,
+        penalty,
+        category,
+        puzzle,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      const newAverage = trimmedAverage(
+        [...solves, pendingSolve],
+        averageType === "ao5" ? 5 : 12,
       );
+      const previousAverage = personalBest
+        ? averageType === "ao5"
+          ? personalBest.bestAo5
+          : personalBest.bestAo12
+        : null;
+      const aoDeltaMs =
+        typeof newAverage === "number" &&
+        typeof previousAverage === "number" &&
+        newAverage < previousAverage
+          ? previousAverage - newAverage
+          : null;
+      const deltas: RecordDelta[] = [];
+      if (pbDeltaMs !== null) deltas.push({ label: "PB", deltaMs: pbDeltaMs });
+      if (aoDeltaMs !== null) {
+        const label = averageType === "ao5" ? "AO5" : "AO12";
+        deltas.push({ label, deltaMs: aoDeltaMs });
+      }
+      setRecordDeltas(deltas);
+      setPbCelebration(pbDeltaMs !== null);
       void loadScramble();
       setSaving(true);
       void api
@@ -203,12 +238,15 @@ export function SpeedPage() {
     [
       addSolve,
       averageType,
+      category,
+      currentSession?.id,
       currentSession?.name,
       endActiveSession,
       loadPersonalBests,
       loadScramble,
       personalBest,
-      solves.length,
+      puzzle,
+      solves,
       toast,
     ],
   );
@@ -218,6 +256,7 @@ export function SpeedPage() {
       if (!selected) return;
       const nextPenalty: Penalty = selected.penalty === penalty ? "none" : penalty;
       setPbCelebration(false);
+      setRecordDeltas([]);
       void api
         .updatePenalty(selected.id, nextPenalty)
         .then(({ solve }) => {
@@ -241,6 +280,7 @@ export function SpeedPage() {
         removeSolve(id);
         setSelectedId(null);
         setPbCelebration(false);
+        setRecordDeltas([]);
         void loadPersonalBests();
         return true;
       } catch (error) {
@@ -260,6 +300,7 @@ export function SpeedPage() {
           applySession(nextSession, nextSolves);
           setSelectedId(null);
           setPbCelebration(false);
+          setRecordDeltas([]);
           setSessionSetupOpen(false);
           toast.show(
             `${nextSession.name} started · ${CATEGORY_LABELS[nextCategory]} ${PUZZLE_LABELS[nextPuzzle]} ${AVERAGE_LABELS[nextAverageType]}.`,
@@ -303,10 +344,14 @@ export function SpeedPage() {
             inspectionEnabled={inspectionEnabled}
             hideTimer={timerSettings.hideTimer}
             pbHighlight={pbCelebration}
+            recordDeltas={recordDeltas}
             onSolve={handleSolve}
             onRunningChange={(next) => {
               setRunning(next);
-              if (next) setPbCelebration(false);
+              if (next) {
+                setPbCelebration(false);
+                setRecordDeltas([]);
+              }
             }}
           />
         ) : (
@@ -402,9 +447,13 @@ export function SpeedPage() {
         selectedId={finishedSelectedId}
         loading={false}
         busy={false}
+        recordDeltas={recordDeltas}
         onSelect={setFinishedSelectedId}
         onContinue={() => {}}
-        onClose={() => setFinishedSession(null)}
+        onClose={() => {
+          setFinishedSession(null);
+          setRecordDeltas([]);
+        }}
       />
 
       <ConfirmDialog

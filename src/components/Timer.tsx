@@ -12,7 +12,7 @@ import {
   inspectionRemainingSeconds,
 } from "../../shared/inspection";
 import { formatTime } from "../../shared/time";
-import type { Penalty } from "../../shared/types";
+import type { Penalty, RecordDelta } from "../../shared/types";
 
 type Phase = "idle" | "holding" | "ready" | "running";
 type HoldAction = "inspection" | "solve";
@@ -24,6 +24,7 @@ interface TimerProps {
   inspectionEnabled: boolean;
   hideTimer: boolean;
   pbHighlight?: boolean;
+  recordDeltas?: RecordDelta[];
   onSolve(rawMs: number, scramble: string, penalty: Penalty): void;
   onRunningChange?(running: boolean): void;
   children?: ReactNode;
@@ -53,6 +54,7 @@ export function Timer({
   inspectionEnabled,
   hideTimer,
   pbHighlight = false,
+  recordDeltas = [],
   onSolve,
   onRunningChange,
   children,
@@ -415,6 +417,19 @@ export function Timer({
         <div className="timer-status" aria-live="polite">
           {status}
         </div>
+        {hasResult && !inspecting && recordDeltas.length > 0 ? (
+          <div className="timer-records" aria-live="polite">
+            {recordDeltas.map((delta) => (
+              <span
+                key={delta.label}
+                className={`timer-record timer-record--${delta.label.toLowerCase()}`}
+                title={`${formatTime(delta.deltaMs)} faster than the previous ${delta.label} record`}
+              >
+                New {delta.label} <strong>−{formatTime(delta.deltaMs)}</strong>
+              </span>
+            ))}
+          </div>
+        ) : null}
         {children}
       </div>
     </div>

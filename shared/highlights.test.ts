@@ -26,6 +26,8 @@ function best(partial: Partial<PersonalBestDto> & Pick<PersonalBestDto, "bestMs"
     solveCount: 1,
     dnfCount: 0,
     meanMs: partial.bestMs,
+    bestAo5: null,
+    bestAo12: null,
     ...partial,
   };
 }

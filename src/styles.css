@@ -3755,6 +3755,66 @@ p {
   text-align: center;
 }
 
+.timer-records {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.timer-record,
+.record-delta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.055);
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  animation: fade-slide-up 180ms ease;
+}
+
+.timer-record strong,
+.record-delta strong {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 560;
+  letter-spacing: -0.02em;
+  text-transform: none;
+}
+
+.timer-record--pb,
+.record-delta--pb {
+  background: rgba(245, 185, 66, 0.13);
+  color: var(--gold);
+}
+
+.timer-record--ao5,
+.timer-record--ao12,
+.record-delta--ao5,
+.record-delta--ao12 {
+  background: rgba(0, 180, 90, 0.12);
+  color: var(--green);
+}
+
+.session-record-deltas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.record-delta {
+  border-radius: 9px;
+  padding: 6px 11px;
+  font-size: 9px;
+}
+
 @media (max-width: 760px) {
   .speed-main {
     grid-template-rows: minmax(0, 1fr) auto auto;
