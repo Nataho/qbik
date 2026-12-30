@@ -150,7 +150,7 @@ export function SpeedPage() {
       setEndSessionOpen(false);
       setFinishedSession(session);
       setFinishedSolves(endedSolves);
-      setFinishedSelectedId(endedSolves.at(-1)?.id ?? null);
+      setFinishedSelectedId(null);
       toast.show(message ?? `${session.name} ended and saved to History.`, "success");
     },
     [applySession, toast],

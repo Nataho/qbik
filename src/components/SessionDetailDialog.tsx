@@ -1,8 +1,10 @@
 import { useEffect, useRef } from "react";
 import { formatSolve, formatStat, formatDateTime, formatTime } from "../../shared/time";
-import { trimmedAverage } from "../../shared/stats";
+import { computeStats, trimmedAverage } from "../../shared/stats";
+import { applyScramble } from "../../shared/cube";
 import { AVERAGE_LABELS, CATEGORY_LABELS, PUZZLE_LABELS } from "../../shared/events";
 import type { RecordDelta, SessionSummaryDto, SolveDto } from "../../shared/types";
+import { CubeNet } from "./CubeNet";
 import { CategoryIcon, Cube3D } from "./SessionVisuals";
 import { Spinner } from "./icons";
 
@@ -14,7 +16,7 @@ interface SessionDetailDialogProps {
   loading: boolean;
   busy: boolean;
   recordDeltas?: RecordDelta[];
-  onSelect(id: string): void;
+  onSelect(id: string | null): void;
   onContinue(): void;
   onClose(): void;
 }
@@ -45,7 +47,21 @@ export function SessionDetailDialog({
 
   const selectedIndex = selectedId ? solves.findIndex((solve) => solve.id === selectedId) : -1;
   const selected = selectedIndex >= 0 ? solves[selectedIndex] ?? null : null;
-  const atSolve = selectedIndex >= 0 ? solves.slice(0, selectedIndex + 1) : [];
+  const stats = computeStats(solves);
+  const averageWindow = session?.averageType === "ao12" ? 12 : 5;
+  const averageLabel = AVERAGE_LABELS[session?.averageType ?? "ao5"];
+  const chosenAverage = trimmedAverage(solves, averageWindow);
+  const bottomStats = selected
+    ? [
+        { label: "Best", value: stats.best },
+        { label: "Worst", value: stats.worst },
+        { label: averageLabel, value: chosenAverage },
+      ]
+    : [
+        { label: "Best", value: stats.best },
+        { label: "Worst", value: stats.worst },
+        { label: "General avg", value: stats.mean },
+      ];
 
   return (
     <dialog
@@ -105,16 +121,6 @@ export function SessionDetailDialog({
             </div>
           ) : null}
 
-          <div className="session-detail-summary">
-            <div><span>Best</span><strong>{formatStat(session.bestMs)}</strong></div>
-            <div>
-              <span>Average</span>
-              <strong>{formatStat(session.meanMs ?? (session.dnfCount > 0 ? "dnf" : null))}</strong>
-            </div>
-            <div><span>Ao5</span><strong>{formatStat(trimmedAverage(solves, 5))}</strong></div>
-            <div><span>Ao12</span><strong>{formatStat(trimmedAverage(solves, 12))}</strong></div>
-          </div>
-
           <div className="session-detail-body">
             <section className="session-detail-solves" aria-label="Session solves">
               <div className="session-detail-section-head">
@@ -133,7 +139,7 @@ export function SessionDetailDialog({
                       key={solve.id}
                       className={`session-detail-solve${selected?.id === solve.id ? " is-selected" : ""}`}
                       aria-pressed={selected?.id === solve.id}
-                      onClick={() => onSelect(solve.id)}
+                      onClick={() => onSelect(selected?.id === solve.id ? null : solve.id)}
                     >
                       <span>{index + 1}</span>
                       <strong>{formatSolve(solve)}</strong>
@@ -145,30 +151,57 @@ export function SessionDetailDialog({
             </section>
 
             <section className="session-detail-solve-view" aria-label="Selected solve">
-              {selected ? (
-                <>
-                  <div className="session-detail-section-head">
-                    <div>
-                      <div className="eyebrow">Solve {selectedIndex + 1}</div>
-                      <h3 className={`session-detail-time solve-time--${selected.penalty}`}>
-                        {formatSolve(selected)}
-                      </h3>
-                    </div>
-                    <span className="session-detail-date">{formatDateTime(selected.createdAt)}</span>
-                  </div>
-                  <div className="session-detail-ao">
-                    <div><span>Ao5 at solve</span><strong>{formatStat(trimmedAverage(atSolve, 5))}</strong></div>
-                    <div><span>Ao12 at solve</span><strong>{formatStat(trimmedAverage(atSolve, 12))}</strong></div>
-                  </div>
-                  <div className="session-detail-scramble">
-                    <div className="eyebrow">Scramble</div>
-                    <p>{selected.scramble}</p>
-                  </div>
-                </>
-              ) : loading ? (
+              {loading ? (
                 <div className="session-detail-loading"><Spinner /><span>Loading solve details…</span></div>
               ) : (
-                <p className="session-detail-empty">Select a solve to see its scramble, time and averages.</p>
+                <>
+                  <div className="session-detail-hero">
+                    <div className="eyebrow">
+                      {selected ? `Solve ${selectedIndex + 1}` : averageLabel}
+                    </div>
+                    <div
+                      className={`session-detail-hero-time${
+                        selected ? ` solve-time--${selected.penalty}` : ""
+                      }`}
+                    >
+                      {selected ? formatSolve(selected) : formatStat(chosenAverage)}
+                    </div>
+                    {selected ? (
+                      <span className="session-detail-date">{formatDateTime(selected.createdAt)}</span>
+                    ) : (
+                      <span className="session-detail-date">Session {averageLabel}</span>
+                    )}
+                  </div>
+
+                  <div className="session-detail-bottom-stats">
+                    {bottomStats.map((item) => (
+                      <div key={item.label}>
+                        <span>{item.label}</span>
+                        <strong>{formatStat(item.value)}</strong>
+                      </div>
+                    ))}
+                  </div>
+
+                  {selected ? (
+                    <div className="session-detail-scramble">
+                      <div className="session-detail-scramble-copy">
+                        <div className="eyebrow">Scramble</div>
+                        <p>{selected.scramble}</p>
+                      </div>
+                      <div className="session-detail-scramble-net">
+                        {selected.puzzle === "3x3" ? (
+                          <CubeNet facelets={applyScramble(selected.scramble)} />
+                        ) : (
+                          <Cube3D puzzle={selected.puzzle} size="lg" />
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="session-detail-empty">
+                      Select a solve to see its time and scramble.
+                    </p>
+                  )}
+                </>
               )}
             </section>
           </div>

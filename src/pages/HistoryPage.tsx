@@ -75,7 +75,7 @@ export function HistoryPage() {
       .then(({ solves }) => {
         if (!active) return;
         setSessionSolves(solves);
-        setSelectedSolveId(solves.at(-1)?.id ?? null);
+        setSelectedSolveId(null);
       })
       .catch((err) => {
         if (active) {
