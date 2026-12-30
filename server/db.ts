@@ -626,14 +626,18 @@ export class QbikDb {
   }
 
   solveBelongsToActiveSession(solveId: string, accountId: string): boolean {
+    return this.solveSessionStatus(solveId, accountId) === "active";
+  }
+
+  solveSessionStatus(solveId: string, accountId: string): SessionStatus | null {
     const row = this.db
       .prepare(
-        `SELECT 1 FROM solves s
+        `SELECT ss.status AS status FROM solves s
          JOIN solve_sessions ss ON ss.id = s.session_id
-         WHERE s.id = ? AND ss.account_id = ? AND ss.status = 'active'`,
+         WHERE s.id = ? AND ss.account_id = ?`,
       )
-      .get(solveId, accountId);
-    return Boolean(row);
+      .get(solveId, accountId) as { status: SessionStatus } | undefined;
+    return row?.status ?? null;
   }
 
   listSessionSummaries(accountId: string): SessionSummaryDto[] {

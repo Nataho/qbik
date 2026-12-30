@@ -7,7 +7,7 @@ import { CategoryIcon, Cube3D } from "../components/SessionVisuals";
 import { SessionDetailDialog } from "../components/SessionDetailDialog";
 import { AVERAGE_LABELS, CATEGORY_LABELS, PUZZLE_LABELS } from "../../shared/events";
 import { formatDate, formatDateRange, formatStat } from "../../shared/time";
-import type { PersonalBestDto, Puzzle, SessionSummaryDto, SolveCategory, SolveDto } from "../../shared/types";
+import type { Penalty, PersonalBestDto, Puzzle, SessionSummaryDto, SolveCategory, SolveDto } from "../../shared/types";
 
 interface SessionEvent {
   category: SolveCategory;
@@ -113,6 +113,29 @@ export function HistoryPage() {
     ) ?? [];
   const selectedSession =
     sessions?.find((session) => session.id === selectedSessionId) ?? null;
+
+  const updateSessionPenalty = useCallback(
+    async (solveId: string, penalty: Penalty) => {
+      if (!selectedSessionId) return;
+      try {
+        await api.updatePenalty(solveId, penalty);
+        const [detail, best] = await Promise.all([
+          api.session(selectedSessionId),
+          api.personalBests(),
+        ]);
+        setSessionSolves(detail.solves);
+        setSessions((current) =>
+          current?.map((session) => (session.id === detail.session.id ? detail.session : session)) ??
+          current,
+        );
+        setPersonalBests(best.personalBests);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not update that solve.");
+        throw err;
+      }
+    },
+    [selectedSessionId],
+  );
 
   const continueSession = useCallback(
     async (sessionId: string) => {
@@ -302,6 +325,7 @@ export function HistoryPage() {
         loading={sessionLoading}
         busy={sessionBusy}
         onSelect={setSelectedSolveId}
+        onPenalty={updateSessionPenalty}
         onContinue={() => {
           if (selectedSessionId) void continueSession(selectedSessionId);
         }}

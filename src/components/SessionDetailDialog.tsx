@@ -1,9 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatSolve, formatStat, formatDateTime, formatTime } from "../../shared/time";
 import { computeStats, trimmedAverage } from "../../shared/stats";
 import { applyScramble } from "../../shared/cube";
 import { AVERAGE_LABELS, CATEGORY_LABELS, PUZZLE_LABELS } from "../../shared/events";
-import type { RecordDelta, SessionSummaryDto, SolveDto } from "../../shared/types";
+import type { Penalty, RecordDelta, SessionSummaryDto, SolveDto } from "../../shared/types";
 import { CubeNet } from "./CubeNet";
 import { CategoryIcon, Cube3D } from "./SessionVisuals";
 import { Spinner } from "./icons";
@@ -19,6 +19,7 @@ interface SessionDetailDialogProps {
   onSelect(id: string | null): void;
   onContinue(): void;
   onClose(): void;
+  onPenalty?(solveId: string, penalty: Penalty): Promise<void> | void;
 }
 
 export function SessionDetailDialog({
@@ -32,8 +33,10 @@ export function SessionDetailDialog({
   onSelect,
   onContinue,
   onClose,
+  onPenalty,
 }: SessionDetailDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const [penaltyBusy, setPenaltyBusy] = useState(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -51,6 +54,14 @@ export function SessionDetailDialog({
   const averageWindow = session?.averageType === "ao12" ? 12 : 5;
   const averageLabel = AVERAGE_LABELS[session?.averageType ?? "ao5"];
   const chosenAverage = trimmedAverage(solves, averageWindow);
+  const canEditPenalty = session?.status === "ended" && Boolean(onPenalty);
+  const setPenalty = (penalty: Penalty) => {
+    if (!selected || !onPenalty || penaltyBusy) return;
+    setPenaltyBusy(true);
+    Promise.resolve(onPenalty(selected.id, selected.penalty === penalty ? "none" : penalty))
+      .catch(() => {})
+      .finally(() => setPenaltyBusy(false));
+  };
   const bottomStats = selected
     ? [
         { label: "Best", value: stats.best },
@@ -181,6 +192,33 @@ export function SessionDetailDialog({
                       </div>
                     ))}
                   </div>
+
+                  {selected && canEditPenalty ? (
+                    <div className="session-detail-penalties" aria-label="Solve penalty">
+                      <button
+                        type="button"
+                        className={`solve-penalty solve-penalty--plus2${
+                          selected.penalty === "plus2" ? " is-active" : ""
+                        }`}
+                        aria-pressed={selected.penalty === "plus2"}
+                        disabled={penaltyBusy}
+                        onClick={() => setPenalty("plus2")}
+                      >
+                        +2
+                      </button>
+                      <button
+                        type="button"
+                        className={`solve-penalty solve-penalty--dnf${
+                          selected.penalty === "dnf" ? " is-active" : ""
+                        }`}
+                        aria-pressed={selected.penalty === "dnf"}
+                        disabled={penaltyBusy}
+                        onClick={() => setPenalty("dnf")}
+                      >
+                        DNF
+                      </button>
+                    </div>
+                  ) : null}
 
                   {selected ? (
                     <div className="session-detail-scramble">

@@ -319,6 +319,27 @@ export function SpeedPage() {
     void endActiveSession();
   }, [endActiveSession]);
 
+  const updateFinishedPenalty = useCallback(
+    async (solveId: string, penalty: Penalty) => {
+      if (!finishedSession) return;
+      try {
+        await api.updatePenalty(solveId, penalty);
+        setRecordDeltas([]);
+        const detail = await api.session(finishedSession.id);
+        setFinishedSession(detail.session);
+        setFinishedSolves(detail.solves);
+        void loadPersonalBests();
+      } catch (error) {
+        toast.show(
+          error instanceof Error ? error.message : "Could not update that solve.",
+          "error",
+        );
+        throw error;
+      }
+    },
+    [finishedSession, loadPersonalBests, toast],
+  );
+
   const solveCount = solves.length;
   const categoryStats = computeStatsFor(solves, category, puzzle);
   const categorySolveCount = solves.filter(
@@ -450,6 +471,7 @@ export function SpeedPage() {
         recordDeltas={recordDeltas}
         onSelect={setFinishedSelectedId}
         onContinue={() => {}}
+        onPenalty={updateFinishedPenalty}
         onClose={() => {
           const preset = finishedSession;
           setFinishedSession(null);

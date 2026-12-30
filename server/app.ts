@@ -539,8 +539,9 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
     if (typeof penalty !== "string" || !PENALTIES.has(penalty as Penalty)) {
       throw new ApiError(400, "Unknown penalty.");
     }
-    if (!db.solveBelongsToActiveSession(c.req.param("id"), account.id)) {
-      throw new ApiError(409, "Only solves in the active session can be changed.");
+    const solveStatus = db.solveSessionStatus(c.req.param("id"), account.id);
+    if (solveStatus !== "active" && solveStatus !== "ended") {
+      throw new ApiError(409, "Only solves in the active or an ended session can be changed.");
     }
     const solve = db.updateSolvePenalty(c.req.param("id"), account.id, penalty as Penalty, clock());
     if (!solve) throw new ApiError(404, "Solve not found.");

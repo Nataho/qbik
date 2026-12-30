@@ -3664,6 +3664,13 @@ p {
   font-variant-numeric: tabular-nums;
 }
 
+.session-detail-penalties {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
 .session-detail-solves {
   padding-right: 12px;
 }

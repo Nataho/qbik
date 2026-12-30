@@ -220,19 +220,20 @@ describe("Qbik API", () => {
     });
     expect(noActiveSolve.status).toBe(409);
 
-    for (const response of [
-      await jsonRequest(app, `/api/solves/${firstSolve.solve.id}`, {
-        method: "PATCH",
-        cookie,
-        body: JSON.stringify({ penalty: "plus2" }),
-      }),
-      await jsonRequest(app, `/api/solves/${firstSolve.solve.id}`, {
-        method: "DELETE",
-        cookie,
-      }),
-    ]) {
-      expect(response.status).toBe(409);
-    }
+    const penaltyEnded = await jsonRequest(app, `/api/solves/${firstSolve.solve.id}`, {
+      method: "PATCH",
+      cookie,
+      body: JSON.stringify({ penalty: "plus2" }),
+    });
+    expect(penaltyEnded.status).toBe(200);
+    expect(
+      ((await penaltyEnded.json()) as { solve: { penalty: string } }).solve.penalty,
+    ).toBe("plus2");
+    const deleteEnded = await jsonRequest(app, `/api/solves/${firstSolve.solve.id}`, {
+      method: "DELETE",
+      cookie,
+    });
+    expect(deleteEnded.status).toBe(409);
 
     const continueEnded = await jsonRequest(
       app,
