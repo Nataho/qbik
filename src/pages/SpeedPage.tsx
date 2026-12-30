@@ -451,8 +451,10 @@ export function SpeedPage() {
         onSelect={setFinishedSelectedId}
         onContinue={() => {}}
         onClose={() => {
+          const preset = finishedSession;
           setFinishedSession(null);
           setRecordDeltas([]);
+          if (preset) startSession(preset.category, preset.puzzle, preset.averageType);
         }}
       />
 
