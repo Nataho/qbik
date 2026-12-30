@@ -333,6 +333,14 @@ export function HistoryPage() {
                   <span>Average</span>
                   <strong>{formatStat(personalMean(best))}</strong>
                 </span>
+                <span className="pb-value">
+                  <span>AO5</span>
+                  <strong>{formatStat(best.bestAo5)}</strong>
+                </span>
+                <span className="pb-value">
+                  <span>AO12</span>
+                  <strong>{formatStat(best.bestAo12)}</strong>
+                </span>
                 <span className="pb-count">{best.solveCount}</span>
               </div>
             ))}

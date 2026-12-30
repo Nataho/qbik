@@ -1392,9 +1392,9 @@ p {
 
 .pb-row {
   display: grid;
-  grid-template-columns: minmax(160px, 1fr) auto auto 42px;
+  grid-template-columns: minmax(150px, 1fr) repeat(4, auto) 42px;
   align-items: center;
-  gap: 18px;
+  gap: clamp(12px, 2vw, 22px);
   padding: 7px 3px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
@@ -5781,12 +5781,12 @@ p {
   }
 
   .pb-row {
-    grid-template-columns: minmax(80px, 1fr) auto auto 30px;
+    grid-template-columns: minmax(64px, 1fr) repeat(4, minmax(42px, auto)) 22px;
     gap: 6px;
   }
 
   .pb-value {
-    min-width: 58px;
+    min-width: 0;
   }
 
   .pb-value strong {
