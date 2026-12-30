@@ -209,6 +209,7 @@ CREATE TABLE IF NOT EXISTS timer_settings (
   account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
   inspection_enabled INTEGER NOT NULL,
   hide_timer INTEGER NOT NULL,
+  animations_enabled INTEGER NOT NULL DEFAULT 1,
   updated_at INTEGER NOT NULL
 );
 
@@ -248,6 +249,7 @@ export class QbikDb {
     this.migrateSessionTags();
     this.migrateSessionLifecycle();
     this.migrateSessionAverageType();
+    this.migrateTimerSettings();
     this.db.exec(
       "CREATE UNIQUE INDEX IF NOT EXISTS idx_solve_sessions_one_active ON solve_sessions(account_id) WHERE status = 'active'",
     );
@@ -260,6 +262,15 @@ export class QbikDb {
     }
     if (!columns.some((column) => column.name === "puzzle")) {
       this.db.exec("ALTER TABLE solves ADD COLUMN puzzle TEXT NOT NULL DEFAULT '3x3'");
+    }
+  }
+
+  private migrateTimerSettings(): void {
+    const columns = this.db.prepare("PRAGMA table_info(timer_settings)").all() as { name: string }[];
+    if (!columns.some((column) => column.name === "animations_enabled")) {
+      this.db.exec(
+        "ALTER TABLE timer_settings ADD COLUMN animations_enabled INTEGER NOT NULL DEFAULT 1",
+      );
     }
   }
 
@@ -887,12 +898,13 @@ export class QbikDb {
     const row = this.db
       .prepare("SELECT * FROM timer_settings WHERE account_id = ?")
       .get(accountId) as
-      | { inspection_enabled: number; hide_timer: number }
+      | { inspection_enabled: number; hide_timer: number; animations_enabled: number }
       | undefined;
-    if (!row) return { inspectionEnabled: true, hideTimer: false };
+    if (!row) return { inspectionEnabled: true, hideTimer: false, animationsEnabled: true };
     return {
       inspectionEnabled: row.inspection_enabled === 1,
       hideTimer: row.hide_timer === 1,
+      animationsEnabled: row.animations_enabled === 1,
     };
   }
 
@@ -904,17 +916,19 @@ export class QbikDb {
     this.db
       .prepare(
         `INSERT INTO timer_settings
-          (account_id, inspection_enabled, hide_timer, updated_at)
-         VALUES (?, ?, ?, ?)
+          (account_id, inspection_enabled, hide_timer, animations_enabled, updated_at)
+         VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(account_id) DO UPDATE SET
            inspection_enabled = excluded.inspection_enabled,
            hide_timer = excluded.hide_timer,
+           animations_enabled = excluded.animations_enabled,
            updated_at = excluded.updated_at`,
       )
       .run(
         accountId,
         settings.inspectionEnabled ? 1 : 0,
         settings.hideTimer ? 1 : 0,
+        settings.animationsEnabled ? 1 : 0,
         now,
       );
     return this.getTimerSettings(accountId);

@@ -27,8 +27,10 @@ interface StatsPanelProps {
   onEndSession(): void;
   inspectionEnabled: boolean;
   hideTimer: boolean;
+  animationsEnabled: boolean;
   onInspectionChange(enabled: boolean): void;
   onHideTimerChange(hidden: boolean): void;
+  onAnimationsChange(enabled: boolean): void;
   disabled?: boolean;
 }
 
@@ -45,8 +47,10 @@ export function StatsPanel({
   onEndSession,
   inspectionEnabled,
   hideTimer,
+  animationsEnabled,
   onInspectionChange,
   onHideTimerChange,
+  onAnimationsChange,
   disabled = false,
 }: StatsPanelProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -101,6 +105,22 @@ export function StatsPanel({
                   <CloseIcon />
                 </button>
               </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={animationsEnabled}
+                className={`timer-setting-row${animationsEnabled ? " is-on" : ""}`}
+                onClick={() => onAnimationsChange(!animationsEnabled)}
+                disabled={disabled}
+              >
+                <span className="timer-setting-copy">
+                  <strong>Animations</strong>
+                  <small>Popups, slides, fades and transitions.</small>
+                </span>
+                <span className="timer-setting-switch" aria-hidden>
+                  <span />
+                </span>
+              </button>
               <button
                 type="button"
                 role="switch"

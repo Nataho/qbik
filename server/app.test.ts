@@ -645,17 +645,17 @@ describe("Qbik API", () => {
     const defaults = await jsonRequest(app, "/api/timer/settings", { cookie });
     expect(defaults.status).toBe(200);
     expect((await defaults.json()) as { settings: unknown }).toEqual({
-      settings: { inspectionEnabled: true, hideTimer: false },
+      settings: { inspectionEnabled: true, hideTimer: false, animationsEnabled: true },
     });
 
     const saved = await jsonRequest(app, "/api/timer/settings", {
       method: "PUT",
       cookie,
-      body: JSON.stringify({ inspectionEnabled: false, hideTimer: true }),
+      body: JSON.stringify({ inspectionEnabled: false, hideTimer: true, animationsEnabled: false }),
     });
     expect(saved.status).toBe(200);
     expect((await saved.json()) as { settings: unknown }).toEqual({
-      settings: { inspectionEnabled: false, hideTimer: true },
+      settings: { inspectionEnabled: false, hideTimer: true, animationsEnabled: false },
     });
 
     const bad = await jsonRequest(app, "/api/timer/settings", {
@@ -669,7 +669,7 @@ describe("Qbik API", () => {
     const secondCookie = cookieFrom(second);
     const secondSettings = await jsonRequest(app, "/api/timer/settings", { cookie: secondCookie });
     expect((await secondSettings.json()) as { settings: unknown }).toEqual({
-      settings: { inspectionEnabled: true, hideTimer: false },
+      settings: { inspectionEnabled: true, hideTimer: false, animationsEnabled: true },
     });
   });
 

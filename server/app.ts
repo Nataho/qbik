@@ -448,7 +448,9 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
     const account = requireAccount(c);
     const session = db.endActiveSession(account.id, clock());
     if (!session) throw new ApiError(409, "There is no active session to end.");
-    return c.json({ session: db.currentSessionDto(session) });
+    const summary = db.listSessionSummaries(account.id).find((item) => item.id === session.id);
+    if (!summary) throw new ApiError(404, "Session not found.");
+    return c.json({ session: summary, solves: db.listSolves(session.id) });
   });
 
   app.post("/api/sessions/:id/continue", (c) => {
@@ -493,6 +495,12 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
         throw new ApiError(400, "Hide timer setting must be on or off.");
       }
       next.hideTimer = body.hideTimer;
+    }
+    if (body?.animationsEnabled !== undefined) {
+      if (typeof body.animationsEnabled !== "boolean") {
+        throw new ApiError(400, "Animations setting must be on or off.");
+      }
+      next.animationsEnabled = body.animationsEnabled;
     }
     return c.json({ settings: db.saveTimerSettings(account.id, next, clock()) });
   });

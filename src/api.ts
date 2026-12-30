@@ -2,7 +2,6 @@ import type {
   AverageType,
   AuthResponseDto,
   BootstrapDto,
-  CurrentSessionDto,
   MeDto,
   Penalty,
   PersonalBestDto,
@@ -145,7 +144,7 @@ export const api = {
     });
   },
 
-  endSession(): Promise<{ session: CurrentSessionDto }> {
+  endSession(): Promise<SessionDetailDto> {
     return request("/api/sessions/end", { method: "POST" });
   },
 

@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useApp } from "../AppContext";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ScrambleCard } from "../components/ScrambleCard";
+import { SessionDetailDialog } from "../components/SessionDetailDialog";
 import { SessionSetupDialog } from "../components/SessionSetupDialog";
 import { SolveDetailDialog } from "../components/SolveDetailDialog";
 import { StatsPanel } from "../components/StatsPanel";
@@ -26,7 +27,9 @@ import type {
   PersonalBestDto,
   Puzzle,
   ScrambleDto,
+  SessionSummaryDto,
   SolveCategory,
+  SolveDto,
   TimerSettingsDto,
 } from "../../shared/types";
 
@@ -38,6 +41,8 @@ export function SpeedPage() {
     updateSolve,
     removeSolve,
     applySession,
+    timerSettings,
+    updateTimerSettings,
   } = useApp();
   const toast = useToast();
 
@@ -49,11 +54,10 @@ export function SpeedPage() {
   const [scrambleError, setScrambleError] = useState<string | null>(null);
   const [personalBests, setPersonalBests] = useState<PersonalBestDto[] | null>(null);
   const [personalBestsReady, setPersonalBestsReady] = useState(false);
-  const [timerSettings, setTimerSettings] = useState<TimerSettingsDto>({
-    inspectionEnabled: true,
-    hideTimer: false,
-  });
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [finishedSession, setFinishedSession] = useState<SessionSummaryDto | null>(null);
+  const [finishedSolves, setFinishedSolves] = useState<SolveDto[]>([]);
+  const [finishedSelectedId, setFinishedSelectedId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
   const [pbCelebration, setPbCelebration] = useState(false);
@@ -94,15 +98,6 @@ export function SpeedPage() {
     }
   }, []);
 
-  const loadTimerSettings = useCallback(async () => {
-    try {
-      const response = await api.timerSettings();
-      setTimerSettings(response.settings);
-    } catch {
-      // The timer still works with the defaults.
-    }
-  }, []);
-
   useEffect(() => {
     void loadScramble();
   }, [loadScramble]);
@@ -111,26 +106,16 @@ export function SpeedPage() {
     void loadPersonalBests();
   }, [loadPersonalBests]);
 
-  useEffect(() => {
-    void loadTimerSettings();
-  }, [loadTimerSettings]);
-
-  const updateTimerSettings = useCallback(
+  const changeTimerSettings = useCallback(
     (next: TimerSettingsDto) => {
-      const previous = timerSettings;
-      setTimerSettings(next);
-      void api
-        .saveTimerSettings(next)
-        .then(({ settings }) => setTimerSettings(settings))
-        .catch((error) => {
-          setTimerSettings(previous);
-          toast.show(
-            error instanceof Error ? error.message : "Could not save the timer settings.",
-            "error",
-          );
-        });
+      void updateTimerSettings(next).catch((error) => {
+        toast.show(
+          error instanceof Error ? error.message : "Could not save the timer settings.",
+          "error",
+        );
+      });
     },
-    [timerSettings, toast],
+    [toast, updateTimerSettings],
   );
 
   useEffect(() => {
@@ -247,11 +232,14 @@ export function SpeedPage() {
     setSessionBusy(true);
     void api
       .endSession()
-      .then(({ session }) => {
+      .then(({ session, solves: endedSolves }) => {
         applySession(null, []);
         setSelectedId(null);
         setPbCelebration(false);
         setEndSessionOpen(false);
+        setFinishedSession(session);
+        setFinishedSolves(endedSolves);
+        setFinishedSelectedId(endedSolves.at(-1)?.id ?? null);
         toast.show(`${session.name} ended and saved to History.`, "success");
       })
       .catch((error) => {
@@ -326,11 +314,15 @@ export function SpeedPage() {
             onEndSession={() => setEndSessionOpen(true)}
             inspectionEnabled={timerSettings.inspectionEnabled}
             hideTimer={timerSettings.hideTimer}
+            animationsEnabled={timerSettings.animationsEnabled}
             onInspectionChange={(enabled) =>
-              updateTimerSettings({ ...timerSettings, inspectionEnabled: enabled })
+              changeTimerSettings({ ...timerSettings, inspectionEnabled: enabled })
             }
             onHideTimerChange={(hidden) =>
-              updateTimerSettings({ ...timerSettings, hideTimer: hidden })
+              changeTimerSettings({ ...timerSettings, hideTimer: hidden })
+            }
+            onAnimationsChange={(enabled) =>
+              changeTimerSettings({ ...timerSettings, animationsEnabled: enabled })
             }
             disabled={running || saving || sessionBusy}
           />
@@ -370,6 +362,18 @@ export function SpeedPage() {
         onCancel={() => {
           if (!sessionBusy) setSessionSetupOpen(false);
         }}
+      />
+
+      <SessionDetailDialog
+        open={finishedSession !== null}
+        session={finishedSession}
+        solves={finishedSolves}
+        selectedId={finishedSelectedId}
+        loading={false}
+        busy={false}
+        onSelect={setFinishedSelectedId}
+        onContinue={() => {}}
+        onClose={() => setFinishedSession(null)}
       />
 
       <ConfirmDialog

@@ -75,7 +75,7 @@ Passwords are hashed with Node's `scrypt`. Login attempts are rate-limited.
 
 ## Sessions
 
-A first visit does not silently start a session. Choose **Start session** to set its category and cube. Sessions have start and end timestamps and one of three states: **Active**, **Paused**, or **Ended**. **New session** pauses the active session if it has solves, then starts another. An empty active session is reused instead of leaving an empty paused session. **Continue** switches back to a paused session, pausing the current one when it has solves. **End session** closes the active session permanently; ended sessions are read-only. Stats and the solve list follow whichever session is active.
+A first visit does not silently start a session. Choose **Start session** to set its category and cube. Sessions have start and end timestamps and one of three states: **Active**, **Paused**, or **Ended**. **New session** pauses the active session if it has solves, then starts another. An empty active session is reused instead of leaving an empty paused session. **Continue** switches back to a paused session, pausing the current one when it has solves. **End session** closes the active session permanently; ended sessions are read-only. Ending a session shows its finished summary and solve list in a modal, and the timer stays unavailable until you start or continue another session. Stats and the solve list follow whichever session is active.
 
 Every session has a fixed **category**, **cube**, and **average** (AO5 or AO12). The New session control in the Stats panel opens one setup modal with a category icon tile, a spinning 3D cube tile, and an average tile; tapping any tile opens its picker in the same modal. The server assigns every solve the active session's category and cube, and the homepage Stats panel shows the chosen AO5/AO12 for that session.
 
@@ -108,8 +108,9 @@ When a solve beats your existing all-time PB for its category + cube, the stoppe
 
 ## Inspection and hidden timer
 
-The timer settings popover (gear in the Stats panel) has two per-account options:
+The timer settings popover (gear in the Stats panel) has per-account options:
 
+- **Animations** — on by default. Controls popup, slide, fade, transition, and 3D cube spin animations across the app.
 - **15s inspection** — on by default. Hold/release once to start the 15-second countdown, then hold/release again to start the solve. The countdown keeps running during the second hold. Escape cancels inspection. Starting after 15 seconds adds +2; starting after 17 seconds records a DNF. Blindfolded always skips inspection; the first hold/release starts the solve, and the time includes memo plus solve.
 - **Hide timer** — off by default. Hides the running timer digits until you stop. The inspection countdown stays visible, and the final time appears when you stop.
 

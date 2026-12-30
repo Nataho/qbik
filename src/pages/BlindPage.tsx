@@ -254,7 +254,8 @@ function ResultPanel({ evaluation, settings }: ResultPanelProps) {
 }
 
 export function BlindPage() {
-  const { me } = useApp();
+  const { me, timerSettings } = useApp();
+  const hideTimer = timerSettings.hideTimer;
   const toast = useToast();
 
   const [settings, setSettings] = useState<BldSettings>({ ...DEFAULT_BLD_SETTINGS });
@@ -278,7 +279,6 @@ export function BlindPage() {
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
   const [evaluation, setEvaluation] = useState<BldEvaluation | null>(null);
-  const [hideTimer, setHideTimer] = useState(false);
 
   const startedRef = useRef(false);
 
@@ -326,15 +326,6 @@ export function BlindPage() {
     }
   }, []);
 
-  const loadTimerSettings = useCallback(async () => {
-    try {
-      const response = await api.timerSettings();
-      setHideTimer(response.settings.hideTimer);
-    } catch {
-      // The practice timer still works with the default visible digits.
-    }
-  }, []);
-
   const loadExamples = useCallback(async () => {
     setExamplesError(null);
     try {
@@ -368,9 +359,8 @@ export function BlindPage() {
     startedRef.current = true;
     void loadSettings();
     void loadExamples();
-    void loadTimerSettings();
     void loadNewScramble();
-  }, [loadExamples, loadNewScramble, loadSettings, loadTimerSettings]);
+  }, [loadExamples, loadNewScramble, loadSettings]);
 
   const handleExampleChange = (id: string) => {
     if (!id) return;

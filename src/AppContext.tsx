@@ -15,7 +15,14 @@ import type {
   MeDto,
   SolveDto,
   StatsDto,
+  TimerSettingsDto,
 } from "../shared/types";
+
+const DEFAULT_TIMER_SETTINGS: TimerSettingsDto = {
+  inspectionEnabled: true,
+  hideTimer: false,
+  animationsEnabled: true,
+};
 
 interface AppContextValue {
   ready: boolean;
@@ -24,6 +31,8 @@ interface AppContextValue {
   currentSession: CurrentSessionDto | null;
   solves: SolveDto[];
   stats: StatsDto;
+  timerSettings: TimerSettingsDto;
+  updateTimerSettings(next: TimerSettingsDto): Promise<void>;
   reload(): Promise<void>;
   addSolve(solve: SolveDto): void;
   updateSolve(solve: SolveDto): void;
@@ -40,15 +49,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<MeDto | null>(null);
   const [currentSession, setCurrentSession] = useState<CurrentSessionDto | null>(null);
   const [solves, setSolves] = useState<SolveDto[]>([]);
+  const [timerSettings, setTimerSettings] = useState<TimerSettingsDto>(DEFAULT_TIMER_SETTINGS);
 
   const reload = useCallback(async () => {
     setStartupError(null);
     try {
       await api.ensureGuest();
-      const bootstrap = await api.bootstrap();
+      const [bootstrap, settings] = await Promise.all([
+        api.bootstrap(),
+        api.timerSettings().catch(() => null),
+      ]);
       setMe(bootstrap.me);
       setCurrentSession(bootstrap.currentSession);
       setSolves(bootstrap.solves);
+      if (settings) setTimerSettings(settings.settings);
       setReady(true);
     } catch (error) {
       setStartupError(error instanceof Error ? error.message : "Could not reach the Qbik server.");
@@ -86,6 +100,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setSolves(nextSolves);
   }, []);
 
+  const updateTimerSettings = useCallback(
+    async (next: TimerSettingsDto) => {
+      const previous = timerSettings;
+      setTimerSettings(next);
+      try {
+        const saved = await api.saveTimerSettings(next);
+        setTimerSettings(saved.settings);
+      } catch (error) {
+        setTimerSettings(previous);
+        throw error;
+      }
+    },
+    [timerSettings],
+  );
+
+  useEffect(() => {
+    document.documentElement.dataset.animations = timerSettings.animationsEnabled ? "on" : "off";
+  }, [timerSettings.animationsEnabled]);
+
   const logout = useCallback(async () => {
     await api.logout();
     await reload();
@@ -100,6 +133,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       currentSession,
       solves,
       stats,
+      timerSettings,
+      updateTimerSettings,
       reload,
       addSolve,
       updateSolve,
@@ -114,6 +149,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       currentSession,
       solves,
       stats,
+      timerSettings,
+      updateTimerSettings,
       reload,
       addSolve,
       updateSolve,

@@ -88,6 +88,7 @@ export interface PersonalBestDto {
 export interface TimerSettingsDto {
   inspectionEnabled: boolean;
   hideTimer: boolean;
+  animationsEnabled: boolean;
 }
 
 export interface BootstrapDto {
