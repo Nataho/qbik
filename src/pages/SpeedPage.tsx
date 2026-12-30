@@ -169,7 +169,6 @@ export function SpeedPage() {
         .createSolve({ scramble: scrambleText, rawMs, penalty })
         .then(({ solve }) => {
           addSolve(solve);
-          setSelectedId(solve.id);
           void loadPersonalBests();
         })
         .catch((error) => {
