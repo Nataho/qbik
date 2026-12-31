@@ -237,6 +237,13 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
     await next();
   });
 
+  app.use("*", async (c, next) => {
+    await next();
+    if (c.res.headers.get("content-type")?.includes("text/html")) {
+      c.header("Cache-Control", "no-cache, no-store, must-revalidate");
+    }
+  });
+
   app.use("/api/*", async (c, next) => {
     const rawToken = getCookie(c, COOKIE_NAME);
     if (!rawToken) {
