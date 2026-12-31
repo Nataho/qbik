@@ -369,7 +369,7 @@ export function Timer({
     }
 
     if (phaseRef.current === "running") {
-      if (both) {
+      if (left || right) {
         padLockRef.current = true;
         stopTimer();
       }
@@ -463,8 +463,8 @@ export function Timer({
             : "Connect both phone pads"
           : phase === "running"
             ? hideTimer
-              ? "Solving · timer hidden · touch both pads"
-              : "Touch both pads to stop"
+              ? "Solving · timer hidden · touch either pad"
+              : "Touch either pad to stop"
             : phase === "holding"
               ? "Keep holding both pads…"
               : phase === "ready"

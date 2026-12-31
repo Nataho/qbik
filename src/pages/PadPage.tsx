@@ -26,7 +26,7 @@ function phaseMessage(side: PadSide, connected: boolean, snapshot: PadSnapshot |
     case "ready":
       return "Ready — lift both hands to start";
     case "running":
-      return "Running — touch both pads together to stop";
+      return "Running — touch either pad to stop";
     case "result":
       return "Stopped — release both pads to reset";
     default:
