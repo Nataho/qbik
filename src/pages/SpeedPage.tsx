@@ -394,7 +394,9 @@ export function SpeedPage() {
     (solve) => solve.category === category && solve.puzzle === puzzle,
   ).length;
   const inspectionEnabled =
-    timerSettings.inspectionEnabled && category !== "blindfolded" && !padMode;
+    timerSettings.inspectionEnabled &&
+    category !== "blindfolded" &&
+    !(padMode && padConnectedCount === 2);
 
   const openPhonePads = useCallback(() => {
     setPairPadsOpen(true);

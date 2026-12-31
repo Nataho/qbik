@@ -108,8 +108,10 @@ export function PairPadsDialog({
 
         <div className="modal-body">
           <p className="session-setup-lead">
-            Open one link on each phone. Hold both pads to arm, lift both hands to start, and
-            touch either pad to stop. Pad mode skips inspection.
+            Open one link on one or both phones. With two pads: hold both to arm, lift both to
+            start, touch either to stop — inspection is skipped. With one pad: hold and lift to
+            start; if 15s inspection is on it runs first, then hold and lift again to start the
+            solve.
           </p>
 
           <label className="pair-server-address">

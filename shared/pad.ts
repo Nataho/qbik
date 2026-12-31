@@ -1,6 +1,12 @@
 export type PadSide = "left" | "right";
 
-export type PadDisplayPhase = "idle" | "holding" | "ready" | "running" | "result";
+export type PadDisplayPhase =
+  | "idle"
+  | "holding"
+  | "ready"
+  | "running"
+  | "result"
+  | "inspection";
 
 export interface PadSnapshot {
   leftDown: boolean;

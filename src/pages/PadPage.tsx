@@ -20,19 +20,30 @@ import { Spinner } from "../components/icons";
 function phaseMessage(side: PadSide, connected: boolean, snapshot: PadSnapshot | null): string {
   if (!connected) return "Reconnecting to timer…";
   if (!snapshot?.displayConnected) return "Waiting for the timer screen…";
+  const padCount = Number(snapshot.connected.left) + Number(snapshot.connected.right);
+  const singlePad = padCount === 1;
+  const sideName = side === "left" ? "Left" : "Right";
   switch (snapshot.phase) {
+    case "inspection":
+      return singlePad
+        ? "Inspection — hold the pad to start the solve"
+        : "Inspection running";
     case "holding":
-      return "Keep both hands on both pads…";
+      return singlePad ? "Keep holding…" : "Keep both hands on both pads…";
     case "ready":
-      return "Ready — lift both hands to start";
+      return singlePad ? "Ready — lift to start" : "Ready — lift both hands to start";
     case "running":
-      return "Running — touch either pad to stop";
+      return singlePad
+        ? "Running — tap your pad to stop"
+        : "Running — touch either pad to stop";
     case "result":
-      return "Stopped — release both pads to reset";
+      return singlePad
+        ? "Stopped — lift your hand to reset"
+        : "Stopped — release both pads to reset";
     default:
-      return side === "left"
-        ? "Left pad — place both hands on both pads"
-        : "Right pad — place both hands on both pads";
+      return singlePad
+        ? `${sideName} pad — hold to arm, lift to start`
+        : `${sideName} pad — place both hands on both pads`;
   }
 }
 

@@ -11,7 +11,14 @@ interface PadConnection {
   side?: PadSide;
 }
 
-const PHASES: PadDisplayPhase[] = ["idle", "holding", "ready", "running", "result"];
+const PHASES: PadDisplayPhase[] = [
+  "idle",
+  "holding",
+  "ready",
+  "running",
+  "result",
+  "inspection",
+];
 
 function send(ws: WebSocket, payload: unknown): void {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));

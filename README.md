@@ -113,7 +113,7 @@ When a solve beats the previous PB or the session's AO5/AO12 record, a badge sho
 
 Open **Phone pads** in the Speed panel to create a pairing room. The modal shows left and right QR codes and links, a 6-character code, and an editable server address for phones. Phones on the same LAN (or Tailscale) scan the links or open `/pad` and enter the code + choose Left/Right. If the laptop is on `localhost`, replace the server address with a LAN-reachable URL before scanning.
 
-Pad mode skips inspection. Both pads down and held arms the timer; lift both hands to start; touch either pad to stop. After stopping, release both pads before arming again. The laptop/third screen is display-only while paired except Escape cancels an arm/hold. Disconnecting pads restores normal controls. Pairing rooms live in memory, expire after 30 minutes of inactivity, and carry no account data. If a pad disconnects mid-attempt, the attempt is discarded instead of saving a bogus time.
+One or both phones can pair. With **two pads**, hold both to arm, lift both to start, and touch either pad to stop; inspection is skipped. With **one pad**, hold and release to start — if 15s inspection is on, it starts inspection first, then hold and release again to start the solve; touch the pad to stop. After stopping, release all pads before arming again. The laptop/third screen is display-only while paired except Escape cancels an arm/hold. Disconnecting all pads restores normal controls. Pairing rooms live in memory, expire after 30 minutes of inactivity, and carry no account data. If all pads disconnect mid-attempt, the attempt is discarded instead of saving a bogus time.
 
 ## Inspection and hidden timer
 

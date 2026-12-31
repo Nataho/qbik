@@ -352,12 +352,14 @@ export function Timer({
     }
     const left = Boolean(padLeftConnected && padLeftDown);
     const right = Boolean(padRightConnected && padRightDown);
-    const both = left && right;
+    const padCount = Number(padLeftConnected) + Number(padRightConnected);
+    const singlePad = padCount === 1;
+    if (padCount === 2 && inspectingRef.current) cancelInspection();
+    const pressed = singlePad ? left || right : left && right;
     const prev = padPrevBothRef.current;
-    padPrevBothRef.current = both;
-    const connected = Boolean(padLeftConnected && padRightConnected);
+    padPrevBothRef.current = pressed;
 
-    if (!connected) {
+    if (padCount === 0) {
       if (phaseRef.current === "holding" || phaseRef.current === "ready") cancelHold();
       if (phaseRef.current === "running") abortPadRun();
       return;
@@ -376,9 +378,9 @@ export function Timer({
       return;
     }
 
-    if (both && !prev) {
+    if (pressed && !prev) {
       beginHold();
-    } else if (!both && prev) {
+    } else if (!pressed && prev) {
       if (phaseRef.current === "ready") finishHold();
       else if (phaseRef.current === "holding") cancelHold();
     }
@@ -397,9 +399,11 @@ export function Timer({
         ? "ready"
         : phase === "running"
           ? "running"
-          : hasResult
-            ? "result"
-            : "idle";
+          : inspecting
+            ? "inspection"
+            : hasResult
+              ? "result"
+              : "idle";
 
   useEffect(() => {
     if (padMode) padPhaseCallbackRef.current?.(padPhase);
@@ -451,27 +455,58 @@ export function Timer({
   };
 
   const showPb = pbHighlight && hasResult && !inspecting;
-  const bothPadsConnected = padLeftConnected && padRightConnected;
+  const padCount = Number(padLeftConnected) + Number(padRightConnected);
+  const singlePad = padCount === 1;
   const status = padMode
     ? showPb
-      ? "New personal best · place both hands on the pads"
+      ? singlePad
+        ? inspectionEnabled
+          ? "New personal best · hold the pad to start inspection"
+          : "New personal best · hold the pad to start the next solve"
+        : "New personal best · place both hands on the pads"
       : disabled || !scramble
         ? "Waiting for a scramble"
-        : !bothPadsConnected
-          ? padLeftConnected || padRightConnected
-            ? "Connect the other phone pad"
-            : "Connect both phone pads"
-          : phase === "running"
-            ? hideTimer
-              ? "Solving · timer hidden · touch either pad"
-              : "Touch either pad to stop"
-            : phase === "holding"
-              ? "Keep holding both pads…"
-              : phase === "ready"
-                ? "Lift both hands to start"
-                : hasResult
-                  ? "Place both hands on the pads"
-                  : "Place both hands on the pads"
+        : padCount === 0
+          ? "Connect a phone pad"
+          : singlePad
+            ? phase === "running"
+              ? hideTimer
+                ? "Solving · timer hidden · tap the pad to stop"
+                : "Tap the pad to stop"
+              : inspecting
+                ? phase === "holding"
+                  ? "Keep holding…"
+                  : phase === "ready"
+                    ? "Lift to start the solve"
+                    : inspectionStatus === "dnf"
+                      ? "Inspection over · DNF · hold to start"
+                      : inspectionStatus === "plus2"
+                        ? "Inspection over · +2 · hold to start"
+                        : "Inspection · hold to start the solve"
+                : phase === "holding"
+                  ? "Keep holding…"
+                  : phase === "ready"
+                    ? holdActionRef.current === "inspection"
+                      ? "Lift to start inspection"
+                      : "Lift to start"
+                    : hasResult
+                      ? inspectionEnabled
+                        ? "Hold the pad to start inspection"
+                        : "Hold the pad to start the next solve"
+                      : inspectionEnabled
+                        ? "Hold the pad to start inspection"
+                        : "Hold the pad to start"
+            : phase === "running"
+              ? hideTimer
+                ? "Solving · timer hidden · touch either pad"
+                : "Touch either pad to stop"
+              : phase === "holding"
+                ? "Keep holding both pads…"
+                : phase === "ready"
+                  ? "Lift both hands to start"
+                  : hasResult
+                    ? "Place both hands on the pads"
+                    : "Place both hands on the pads"
     : showPb
       ? inspectionEnabled
         ? "New personal best · hold to start inspection"
