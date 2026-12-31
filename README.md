@@ -23,6 +23,7 @@ Built for [Homedroid](https://github.com/sudiptacmd/homedroid): one Node process
 - Session setup modal with category icons and spinning 3D cube pickers, fixed per session
 - Category and cube tags on every solve, with per-category session stats and all-time personal bests
 - 15-second inspection with WCA penalties, plus an optional hidden running timer
+- **Phone pads** mode: pair two phones over the network as left/right palm pads for the timer on another screen
 - Saved example scrambles with names, private to each account
 - SQLite storage, UTC timestamps, and no external services
 
@@ -107,6 +108,12 @@ The `Blindfolded` category records timed BLD solves on the timer. The Old Pochma
 When a solve beats your existing all-time PB for its category + cube, the stopped timer digits and glow turn gold until the next attempt starts. The first valid solve only sets the PB and does not trigger the gold state. In the Times list, only the time text is coloured: gold for an all-time PB in the session, green for the session best, with gold taking priority. The Stats panel shows PB in gold only when that PB is in the active session; otherwise it is muted. **Best** is green. `+2` keeps its yellow colour and `+` suffix so it stays distinct from gold.
 
 When a solve beats the previous PB or the session's AO5/AO12 record, a badge shows how much faster it was than that previous record (for example `New PB −0.42`). The badge appears under the stopped timer and in the finished-session modal after an automatic average session end.
+
+## Phone pads
+
+Open **Phone pads** in the Speed panel to create a pairing room. The modal shows left and right QR codes and links, a 6-character code, and an editable server address for phones. Phones on the same LAN (or Tailscale) scan the links or open `/pad` and enter the code + choose Left/Right. If the laptop is on `localhost`, replace the server address with a LAN-reachable URL before scanning.
+
+Pad mode skips inspection. Both pads down and held arms the timer; lift both hands to start; touch both pads together to stop. After stopping, release both pads before arming again. The laptop/third screen is display-only while paired except Escape cancels an arm/hold. Disconnecting pads restores normal controls. Pairing rooms live in memory, expire after 30 minutes of inactivity, and carry no account data. If a pad disconnects mid-attempt, the attempt is discarded instead of saving a bogus time.
 
 ## Inspection and hidden timer
 

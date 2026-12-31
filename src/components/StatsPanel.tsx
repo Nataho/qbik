@@ -25,6 +25,9 @@ interface StatsPanelProps {
   pbInSession: boolean;
   onNewSession(): void;
   onEndSession(): void;
+  onPhonePads(): void;
+  padMode: boolean;
+  padConnectedCount: number;
   inspectionEnabled: boolean;
   hideTimer: boolean;
   animationsEnabled: boolean;
@@ -45,6 +48,9 @@ export function StatsPanel({
   pbInSession,
   onNewSession,
   onEndSession,
+  onPhonePads,
+  padMode,
+  padConnectedCount,
   inspectionEnabled,
   hideTimer,
   animationsEnabled,
@@ -208,6 +214,14 @@ export function StatsPanel({
             End session
           </button>
         ) : null}
+        <button
+          type="button"
+          className={`text-button${padMode ? " pad-link--active" : " text-button--muted"}`}
+          onClick={onPhonePads}
+          disabled={disabled}
+        >
+          {padMode ? `Pads ${padConnectedCount}/2` : "Phone pads"}
+        </button>
       </div>
 
       <div className="stats-grid">

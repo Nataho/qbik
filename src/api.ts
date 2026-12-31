@@ -16,6 +16,7 @@ import type {
   TimerSettingsDto,
 } from "../shared/types";
 import { getBasePath } from "./lib/basePath";
+import type { PadJoinDto, PadRoomDto, PadSide } from "../shared/pad";
 import type { BldEvaluation, BldMode, BldSettings } from "../shared/bld";
 
 export class ApiError extends Error {
@@ -194,6 +195,21 @@ export const api = {
     return request(`/api/examples/${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
+  },
+
+  createPadRoom(): Promise<PadRoomDto> {
+    return request("/api/pads/rooms", { method: "POST" });
+  },
+
+  joinPadRoom(input: { code: string; side: PadSide }): Promise<PadJoinDto> {
+    return request("/api/pads/join", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  closePadRoom(id: string): Promise<{ ok: true }> {
+    return request(`/api/pads/rooms/${encodeURIComponent(id)}/close`, { method: "POST" });
   },
 
   bldSettings(): Promise<{ settings: BldSettings }> {

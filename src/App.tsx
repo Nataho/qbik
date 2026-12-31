@@ -7,6 +7,7 @@ import { getRouterBasename } from "./lib/basePath";
 import { AccountPage } from "./pages/AccountPage";
 import { BlindPage } from "./pages/BlindPage";
 import { FindPage } from "./pages/FindPage";
+import { PadPage } from "./pages/PadPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
@@ -16,6 +17,7 @@ function Shell() {
   const { ready, startupError, reload } = useApp();
   const location = useLocation();
   const isAuthRoute = location.pathname === "/login" || location.pathname === "/register";
+  const isPadRoute = location.pathname === "/pad";
   const page =
     location.pathname === "/history"
       ? "history"
@@ -23,9 +25,11 @@ function Shell() {
         ? "find"
         : location.pathname === "/blind"
           ? "blind"
-          : location.pathname === "/"
-            ? "speed"
-            : "account";
+          : location.pathname === "/pad"
+            ? "pad"
+            : location.pathname === "/"
+              ? "speed"
+              : "account";
 
   if (!ready) {
     return (
@@ -53,11 +57,12 @@ function Shell() {
   }
 
   return (
-    <div className="app" data-page={page}>
-      {isAuthRoute ? null : <Header />}
+    <div className={`app${isPadRoute ? " app--pad" : ""}`} data-page={page}>
+      {isAuthRoute || isPadRoute ? null : <Header />}
       <main className="app-main">
         <Routes>
           <Route path="/" element={<SpeedPage />} />
+          <Route path="/pad" element={<PadPage />} />
           <Route path="/blind" element={<BlindPage />} />
           <Route path="/find" element={<FindPage />} />
           <Route path="/history" element={<HistoryPage />} />

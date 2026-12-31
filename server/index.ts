@@ -4,6 +4,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createApp } from "./app";
 import { QbikDb } from "./db";
+import { PadRoomManager } from "./padRooms";
+import { attachPadWebSocket } from "./padSocket";
 
 try {
   process.loadEnvFile(".env");
@@ -53,12 +55,14 @@ const dataDir =
 const db = new QbikDb(join(dataDir, "qbik.db"));
 const clientDir = join(import.meta.dirname, "client");
 const serveClient = existsSync(clientDir);
+const padRooms = new PadRoomManager();
 const app = createApp({
   db,
   serveClient,
   clientDir,
   cookiePath,
   scriptHashes: serveClient ? findInlineBaseScriptHashes(join(clientDir, "index.html")) : [],
+  padRooms,
 });
 
 function fetchHandler(request: Request): Response | Promise<Response> {
@@ -91,6 +95,7 @@ const server = serve(
     console.log(`Database: ${join(dataDir, "qbik.db")}`);
   },
 );
+const detachPadWebSocket = attachPadWebSocket(server, padRooms, basePath);
 
 function cleanup(): void {
   try {
@@ -107,6 +112,7 @@ cleanupTimer.unref();
 function shutdown(signal: string): void {
   console.log(`Received ${signal}, shutting down`);
   clearInterval(cleanupTimer);
+  detachPadWebSocket();
   server.close(() => {
     db.close();
     process.exit(0);

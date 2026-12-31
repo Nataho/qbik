@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useApp } from "../AppContext";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { PairPadsDialog } from "../components/PairPadsDialog";
 import { ScrambleCard } from "../components/ScrambleCard";
 import { SessionDetailDialog } from "../components/SessionDetailDialog";
 import { SessionSetupDialog } from "../components/SessionSetupDialog";
@@ -12,6 +13,7 @@ import { Timer } from "../components/Timer";
 import { TimesPanel } from "../components/TimesPanel";
 import { useToast } from "../components/ToastProvider";
 import { CubeMark } from "../components/icons";
+import { usePadDisplay } from "../lib/usePadDisplay";
 import {
   AVERAGE_LABELS,
   CATEGORY_LABELS,
@@ -60,6 +62,19 @@ export function SpeedPage() {
   const [finishedSolves, setFinishedSolves] = useState<SolveDto[]>([]);
   const [finishedSelectedId, setFinishedSelectedId] = useState<string | null>(null);
   const [cubeNames, setCubeNames] = useState<string[]>([]);
+  const [pairPadsOpen, setPairPadsOpen] = useState(false);
+  const {
+    room: padRoom,
+    snapshot: padSnapshot,
+    creating: padCreating,
+    error: padError,
+    createRoom: createPadRoom,
+    disconnect: disconnectPads,
+    sendPhase: sendPadPhase,
+  } = usePadDisplay();
+  const padMode = padRoom !== null;
+  const padConnectedCount =
+    Number(padSnapshot.connected.left) + Number(padSnapshot.connected.right);
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
   const [pbCelebration, setPbCelebration] = useState(false);
@@ -378,7 +393,18 @@ export function SpeedPage() {
   const categorySolveCount = solves.filter(
     (solve) => solve.category === category && solve.puzzle === puzzle,
   ).length;
-  const inspectionEnabled = timerSettings.inspectionEnabled && category !== "blindfolded";
+  const inspectionEnabled =
+    timerSettings.inspectionEnabled && category !== "blindfolded" && !padMode;
+
+  const openPhonePads = useCallback(() => {
+    setPairPadsOpen(true);
+    if (!padRoom) void createPadRoom();
+  }, [createPadRoom, padRoom]);
+
+  useEffect(() => {
+    if (padRoom) return;
+    setPairPadsOpen(false);
+  }, [padRoom]);
 
   return (
     <div className={`speed-page${running ? " speed-page--focus" : ""}`} data-page="speed">
@@ -399,6 +425,12 @@ export function SpeedPage() {
             hideTimer={timerSettings.hideTimer}
             pbHighlight={pbCelebration}
             recordDeltas={recordDeltas}
+            padMode={padMode}
+            padLeftDown={padSnapshot.leftDown}
+            padRightDown={padSnapshot.rightDown}
+            padLeftConnected={padSnapshot.connected.left}
+            padRightConnected={padSnapshot.connected.right}
+            onPadPhaseChange={sendPadPhase}
             onSolve={handleSolve}
             onRunningChange={(next) => {
               setRunning(next);
@@ -442,6 +474,9 @@ export function SpeedPage() {
             pbInSession={pbInSession}
             onNewSession={() => setSessionSetupOpen(true)}
             onEndSession={() => setEndSessionOpen(true)}
+            onPhonePads={openPhonePads}
+            padMode={padMode}
+            padConnectedCount={padConnectedCount}
             inspectionEnabled={timerSettings.inspectionEnabled}
             hideTimer={timerSettings.hideTimer}
             animationsEnabled={timerSettings.animationsEnabled}
@@ -478,6 +513,20 @@ export function SpeedPage() {
         onClose={() => setSelectedId(null)}
         onPenalty={handlePenalty}
         onDelete={handleDelete}
+      />
+
+      <PairPadsDialog
+        open={pairPadsOpen}
+        room={padRoom}
+        snapshot={padSnapshot}
+        creating={padCreating}
+        error={padError}
+        onCreate={() => void createPadRoom()}
+        onDisconnect={() => {
+          void disconnectPads();
+          setPairPadsOpen(false);
+        }}
+        onClose={() => setPairPadsOpen(false)}
       />
 
       <SessionSetupDialog

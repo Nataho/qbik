@@ -5,6 +5,7 @@ export const APP_ROUTE_SEGMENTS = new Set([
   "account",
   "login",
   "register",
+  "pad",
 ]);
 
 /**

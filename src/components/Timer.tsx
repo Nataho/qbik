@@ -12,6 +12,7 @@ import {
   inspectionRemainingSeconds,
 } from "../../shared/inspection";
 import { formatTime } from "../../shared/time";
+import type { PadDisplayPhase } from "../../shared/pad";
 import type { Penalty, RecordDelta } from "../../shared/types";
 
 type Phase = "idle" | "holding" | "ready" | "running";
@@ -25,6 +26,12 @@ interface TimerProps {
   hideTimer: boolean;
   pbHighlight?: boolean;
   recordDeltas?: RecordDelta[];
+  padMode?: boolean;
+  padLeftDown?: boolean;
+  padRightDown?: boolean;
+  padLeftConnected?: boolean;
+  padRightConnected?: boolean;
+  onPadPhaseChange?(phase: PadDisplayPhase): void;
   onSolve(rawMs: number, scramble: string, penalty: Penalty): void;
   onRunningChange?(running: boolean): void;
   children?: ReactNode;
@@ -55,6 +62,12 @@ export function Timer({
   hideTimer,
   pbHighlight = false,
   recordDeltas = [],
+  padMode = false,
+  padLeftDown = false,
+  padRightDown = false,
+  padLeftConnected = false,
+  padRightConnected = false,
+  onPadPhaseChange,
   onSolve,
   onRunningChange,
   children,
@@ -81,6 +94,9 @@ export function Timer({
   const pointerIdRef = useRef<number | null>(null);
   const onSolveRef = useRef(onSolve);
   const runningCallbackRef = useRef(onRunningChange);
+  const padPhaseCallbackRef = useRef(onPadPhaseChange);
+  const padPrevBothRef = useRef(false);
+  const padLockRef = useRef(false);
 
   useEffect(() => {
     scrambleRef.current = scramble;
@@ -90,7 +106,8 @@ export function Timer({
   useEffect(() => {
     onSolveRef.current = onSolve;
     runningCallbackRef.current = onRunningChange;
-  }, [onSolve, onRunningChange]);
+    padPhaseCallbackRef.current = onPadPhaseChange;
+  }, [onSolve, onRunningChange, onPadPhaseChange]);
 
   const setPhaseSafe = (next: Phase) => {
     phaseRef.current = next;
@@ -266,6 +283,7 @@ export function Timer({
         }
         return;
       }
+      if (padMode) return;
       if (event.code !== "Space" || event.repeat) return;
       if (isTypingTarget(event.target) || hasOpenDialog()) return;
       event.preventDefault();
@@ -313,6 +331,80 @@ export function Timer({
     }
   }, [disabled, scramble]);
 
+  const abortPadRun = () => {
+    if (phaseRef.current !== "running") return;
+    cancelAnimation();
+    setRunning(false);
+    setPhaseSafe("idle");
+    writeDigits(0);
+    setHasResult(false);
+    activeScrambleRef.current = null;
+    inspectionPenaltyRef.current = "none";
+    padLockRef.current = true;
+  };
+
+  useEffect(() => {
+    if (!padMode) {
+      padPrevBothRef.current = false;
+      padLockRef.current = false;
+      if (phaseRef.current === "running") abortPadRun();
+      return;
+    }
+    const left = Boolean(padLeftConnected && padLeftDown);
+    const right = Boolean(padRightConnected && padRightDown);
+    const both = left && right;
+    const prev = padPrevBothRef.current;
+    padPrevBothRef.current = both;
+    const connected = Boolean(padLeftConnected && padRightConnected);
+
+    if (!connected) {
+      if (phaseRef.current === "holding" || phaseRef.current === "ready") cancelHold();
+      if (phaseRef.current === "running") abortPadRun();
+      return;
+    }
+
+    if (padLockRef.current) {
+      if (!left && !right) padLockRef.current = false;
+      return;
+    }
+
+    if (phaseRef.current === "running") {
+      if (both) {
+        padLockRef.current = true;
+        stopTimer();
+      }
+      return;
+    }
+
+    if (both && !prev) {
+      beginHold();
+    } else if (!both && prev) {
+      if (phaseRef.current === "ready") finishHold();
+      else if (phaseRef.current === "holding") cancelHold();
+    }
+  }, [
+    padMode,
+    padLeftDown,
+    padRightDown,
+    padLeftConnected,
+    padRightConnected,
+  ]);
+
+  const padPhase: PadDisplayPhase =
+    phase === "holding"
+      ? "holding"
+      : phase === "ready"
+        ? "ready"
+        : phase === "running"
+          ? "running"
+          : hasResult
+            ? "result"
+            : "idle";
+
+  useEffect(() => {
+    if (padMode) padPhaseCallbackRef.current?.(padPhase);
+  }, [padMode, padPhase]);
+
   useEffect(() => {
     return () => {
       clearHoldTimer();
@@ -322,6 +414,7 @@ export function Timer({
   }, []);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (padMode) return;
     const target = event.target;
     if (target instanceof HTMLElement && target.closest("button, a, input, textarea, select")) {
       return;
@@ -358,8 +451,28 @@ export function Timer({
   };
 
   const showPb = pbHighlight && hasResult && !inspecting;
-  const status =
-    showPb
+  const bothPadsConnected = padLeftConnected && padRightConnected;
+  const status = padMode
+    ? showPb
+      ? "New personal best · place both hands on the pads"
+      : disabled || !scramble
+        ? "Waiting for a scramble"
+        : !bothPadsConnected
+          ? padLeftConnected || padRightConnected
+            ? "Connect the other phone pad"
+            : "Connect both phone pads"
+          : phase === "running"
+            ? hideTimer
+              ? "Solving · timer hidden · touch both pads"
+              : "Touch both pads to stop"
+            : phase === "holding"
+              ? "Keep holding both pads…"
+              : phase === "ready"
+                ? "Lift both hands to start"
+                : hasResult
+                  ? "Place both hands on the pads"
+                  : "Place both hands on the pads"
+    : showPb
       ? inspectionEnabled
         ? "New personal best · hold to start inspection"
         : "New personal best · hold to start the next solve"

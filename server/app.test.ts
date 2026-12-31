@@ -243,6 +243,63 @@ describe("Qbik API", () => {
     expect(continueEnded.status).toBe(409);
   });
 
+  it("creates, joins, and closes pad pairing rooms", async () => {
+    const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
+    const cookie = cookieFrom(guest);
+
+    const unauthorized = await jsonRequest(app, "/api/pads/rooms", { method: "POST" });
+    expect(unauthorized.status).toBe(401);
+
+    const createdRoom = await jsonRequest(app, "/api/pads/rooms", {
+      method: "POST",
+      cookie,
+    });
+    expect(createdRoom.status).toBe(200);
+    const room = (await createdRoom.json()) as {
+      roomId: string;
+      code: string;
+      displayToken: string;
+    };
+    expect(room.code).toHaveLength(6);
+    expect(room.displayToken).toHaveLength(48);
+
+    const left = await jsonRequest(app, "/api/pads/join", {
+      method: "POST",
+      body: JSON.stringify({ code: room.code, side: "left" }),
+    });
+    expect(left.status).toBe(200);
+    expect(((await left.json()) as { side: string }).side).toBe("left");
+
+    const right = await jsonRequest(app, "/api/pads/join", {
+      method: "POST",
+      body: JSON.stringify({ code: room.code, side: "right" }),
+    });
+    expect(right.status).toBe(200);
+
+    const invalidSide = await jsonRequest(app, "/api/pads/join", {
+      method: "POST",
+      body: JSON.stringify({ code: room.code, side: "middle" }),
+    });
+    expect(invalidSide.status).toBe(400);
+
+    const missing = await jsonRequest(app, "/api/pads/join", {
+      method: "POST",
+      body: JSON.stringify({ code: "NOPE99", side: "left" }),
+    });
+    expect(missing.status).toBe(404);
+
+    const closed = await jsonRequest(app, `/api/pads/rooms/${room.roomId}/close`, {
+      method: "POST",
+      cookie,
+    });
+    expect(closed.status).toBe(200);
+    const afterClose = await jsonRequest(app, "/api/pads/join", {
+      method: "POST",
+      body: JSON.stringify({ code: room.code, side: "left" }),
+    });
+    expect(afterClose.status).toBe(404);
+  });
+
   it("sets a cube name only after a session ends and lists used cubes", async () => {
     const guest = await jsonRequest(app, "/api/auth/guest", { method: "POST" });
     const cookie = cookieFrom(guest);

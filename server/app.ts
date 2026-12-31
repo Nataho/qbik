@@ -20,7 +20,9 @@ import {
   verifyPassword,
 } from "./auth";
 import { RateLimiter } from "./rate-limit";
+import { PadRoomManager } from "./padRooms";
 import { ScrambleService } from "./scramble";
+import type { PadSide } from "../shared/pad";
 import {
   applyScramble,
   faceletsToFaceletString,
@@ -81,6 +83,7 @@ export interface CreateAppOptions {
   clientDir?: string;
   cookiePath?: string;
   scriptHashes?: string[];
+  padRooms?: PadRoomManager;
   now?: () => number;
 }
 
@@ -204,6 +207,7 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
   const scrambles = options.scrambles ?? new ScrambleService();
   const clock = options.now ?? (() => Date.now());
   const rateLimiter = new RateLimiter();
+  const padRooms = options.padRooms ?? new PadRoomManager();
   const app = new Hono<AppEnv>();
   const scriptHashes = options.scriptHashes ?? [];
   const scriptSrc = ["'self'", ...scriptHashes.map((hash) => `'sha256-${hash}'`)].join(" ");
@@ -213,7 +217,7 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self' data:",
     "img-src 'self' data:",
-    "connect-src 'self'",
+    "connect-src 'self' ws: wss:",
     "base-uri 'self'",
     "form-action 'self'",
     "frame-ancestors 'none'",
@@ -485,6 +489,34 @@ export function createApp(options: CreateAppOptions): Hono<AppEnv> {
       currentSession: db.currentSessionDto(session),
       solves: db.listSolves(session.id),
     });
+  });
+
+  app.post("/api/pads/rooms", (c) => {
+    const account = requireAccount(c);
+    return c.json(padRooms.createRoom(account.id, clock()));
+  });
+
+  app.post("/api/pads/join", async (c) => {
+    const body = await readJson(c);
+    const code = typeof body?.code === "string" ? body.code : "";
+    const side = body?.side;
+    if (side !== "left" && side !== "right") {
+      throw new ApiError(400, "Choose left or right pad.");
+    }
+    if (!rateLimiter.hit(`pad-join:${clientIp(c)}`, 60, 60 * 1000, clock())) {
+      throw new ApiError(429, "Too many join attempts. Try again in a minute.");
+    }
+    const joined = padRooms.join(code, side as PadSide, clock());
+    if (!joined) throw new ApiError(404, "Room not found or expired.");
+    return c.json(joined);
+  });
+
+  app.post("/api/pads/rooms/:id/close", (c) => {
+    const account = requireAccount(c);
+    if (!padRooms.closeRoom(c.req.param("id"), account.id)) {
+      throw new ApiError(404, "Room not found.");
+    }
+    return c.json({ ok: true });
   });
 
   app.get("/api/scramble", async (c) => {
